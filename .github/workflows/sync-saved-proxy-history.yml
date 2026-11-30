@@ -2,6 +2,10 @@ name: Sync saved proxy history to Cloudflare D1
 
 on:
   workflow_dispatch:
+  # A one-shot push recovery is allowed only with an explicit commit marker.
+  push:
+    paths:
+      - '.github/workflows/sync-saved-proxy-history.yml'
 
 permissions:
   contents: read
@@ -14,6 +18,7 @@ concurrency:
 
 jobs:
   sync:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[d1-recovery]')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
