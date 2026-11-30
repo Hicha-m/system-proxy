@@ -11,7 +11,9 @@ import fcntl
 import json
 import os
 import sqlite3
+import stat
 import tempfile
+import zipfile
 from contextlib import closing, contextmanager
 from pathlib import Path
 
@@ -89,6 +91,99 @@ def _copy_consistent(source: Path, target: Path):
         os.replace(tmp, target)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def _artifact_member(infos: list[zipfile.ZipInfo], candidates: tuple[str, ...]):
+    """Select one known artifact path; reject ambiguous or non-regular entries."""
+    matches = [info for info in infos if info.filename in candidates]
+    if len(matches) > 1:
+        raise StorageError("Ambiguous SQLite files in saved artifact")
+    if not matches:
+        return None
+    info = matches[0]
+    mode = (info.external_attr >> 16) & 0xFFFF
+    if info.is_dir() or stat.S_ISLNK(mode):
+        raise StorageError("Unsafe SQLite entry in saved artifact")
+    return info
+
+
+def _restore_zip_member(archive: zipfile.ZipFile, info: zipfile.ZipInfo,
+                        target: Path) -> None:
+    """Restore one fixed-name ZIP member through a checked temporary file."""
+    if target.is_symlink():
+        raise StorageError("Refusing a symlinked SQLite restore target")
+    _private_dir(target.parent)
+    fd, name = tempfile.mkstemp(prefix=".system-proxy-restore-",
+                                suffix=".sqlite3", dir=target.parent)
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as output, archive.open(info, "r") as source:
+            while chunk := source.read(1024 * 1024):
+                output.write(chunk)
+            output.flush()
+            os.fsync(output.fileno())
+        tmp.chmod(0o600)
+        _check(tmp)
+        os.replace(tmp, target)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def restore_artifact(archive_path: Path, data_dir: Path) -> dict:
+    """Restore the campaign and two backups from old or current GH artifacts.
+
+    Older artifacts contain campaign.sqlite3 at the ZIP root. Artifacts
+    uploaded with both .state/ and .state-backups/ retain those folder names.
+    Missing backup generations are safely initialized from the
+    integrity-checked campaign database so the first migrated run is healthy.
+    """
+    if data_dir.is_symlink():
+        raise StorageError("Refusing a symlinked storage directory")
+    data_dir = data_dir.expanduser().resolve()
+    _private_dir(data_dir)
+    backups = _backup_dir(data_dir)
+    _private_dir(backups)
+    database = data_dir / "campaign.sqlite3"
+
+    try:
+        with zipfile.ZipFile(archive_path, "r") as archive:
+            infos = archive.infolist()
+            db_info = _artifact_member(infos, ("campaign.sqlite3", ".state/campaign.sqlite3"))
+            if db_info is None:
+                raise StorageError("Saved artifact has no campaign SQLite database")
+            _restore_zip_member(archive, db_info, database)
+
+            restored_backups = []
+            for filename in ("latest.sqlite3", "previous.sqlite3"):
+                info = _artifact_member(
+                    infos, (f".state-backups/{filename}", filename)
+                )
+                if info is not None:
+                    _restore_zip_member(archive, info, backups / filename)
+                    restored_backups.append(filename)
+    except zipfile.BadZipFile as exc:
+        raise StorageError("Saved artifact is not a valid ZIP archive") from exc
+
+    # Legacy artifacts have no backup directory. Seed two real, verified
+    # generations from the restored campaign instead of reporting false
+    # missing-backup alerts on every fresh GitHub-hosted runner.
+    snapshots_created = 0
+    for _ in range(2):
+        current = status(data_dir)
+        if current["latest_backup"] is True and current["previous_backup"] is True:
+            break
+        if snapshot(data_dir) != "saved":
+            raise StorageError("Could not initialize SQLite backup generations")
+        snapshots_created += 1
+
+    final_status = status(data_dir)
+    return {
+        "storage": "restored",
+        "archive_backups": restored_backups,
+        "initialized_backups": snapshots_created,
+        "latest_backup": final_status["latest_backup"],
+        "previous_backup": final_status["previous_backup"],
+    }
 
 
 def prepare(data_dir: Path, *, legacy: Path | None = None) -> str:
@@ -174,10 +269,11 @@ def status(data_dir: Path) -> dict:
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Codespace persistent SQLite lifecycle")
-    parser.add_argument("action", choices=("prepare", "snapshot", "status"))
+    parser = argparse.ArgumentParser(description="Codespace rebuild-safe SQLite lifecycle")
+    parser.add_argument("action", choices=("prepare", "snapshot", "status", "restore-artifact"))
     parser.add_argument("--data-dir", type=Path)
     parser.add_argument("--legacy", type=Path)
+    parser.add_argument("--archive", type=Path)
     args = parser.parse_args(argv)
     root = args.data_dir or data_directory()
     try:
@@ -190,6 +286,10 @@ def main(argv=None):
             print(json.dumps({"storage": result}), file=__import__("sys").stderr)
         elif args.action == "snapshot":
             print(json.dumps({"storage_backup": snapshot(root)}))
+        elif args.action == "restore-artifact":
+            if args.archive is None:
+                parser.error("--archive is required for restore-artifact")
+            print(json.dumps(restore_artifact(args.archive, root), sort_keys=True))
         else:
             print(json.dumps(status(root), sort_keys=True))
         return 0
