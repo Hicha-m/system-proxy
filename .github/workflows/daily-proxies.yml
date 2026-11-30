@@ -22,24 +22,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - name: Restore last saved SQLite history
+      - name: Restore last saved SQLite history and backups
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p .state
-          artifact_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '[.artifacts[] | select(.name | startswith("proxy-daily-state-")) | select(.expired == false)] | .[0].id // empty')
+          mkdir -p .state .state-backups
+          artifact_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '[.artifacts[] | select(.name | startswith("proxy-daily-state-")) | select(.expired == false)] | sort_by(.created_at) | last | .id // empty')
           if [[ -n "$artifact_id" ]]; then
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > /tmp/proxy-daily-state.zip
-            unzip -p /tmp/proxy-daily-state.zip campaign.sqlite3 > .state/campaign.sqlite3
-            python3 - <<'PY'
-          import sqlite3
-          db = sqlite3.connect('.state/campaign.sqlite3')
-          assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok', 'Previous SQLite history is corrupt'
-          db.close()
-          PY
-            echo "Restored SQLite database from artifact $artifact_id"
+            PYTHONPATH=src python3 -m system_proxy.persistence restore-artifact \
+              --archive /tmp/proxy-daily-state.zip --data-dir .state
+            echo "Restored SQLite history and backup generations from artifact $artifact_id"
           else
             echo 'No previous daily artifact: starting a new SQLite history.'
           fi
@@ -69,12 +64,14 @@ jobs:
           CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: bash ci/daily.sh
-      - name: Persist updated history and exports
+      - name: Persist updated history and both SQLite backup generations
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: proxy-daily-state-${{ github.run_id }}
-          path: .state/
+          path: |
+            .state/
+            .state-backups/
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 90
