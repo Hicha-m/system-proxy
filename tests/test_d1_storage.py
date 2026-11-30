@@ -62,20 +62,13 @@ class D1SchemaTests(unittest.TestCase):
                 tuple(f"r{row}-c{column}" for column in range(width))
                 for row in range(31)
             ]
+            start = len(client.calls)
             _insert(client, "test_table", columns, rows, batch_size=20)
+            batches = client.calls[start:]
+            self.assertEqual(sum(len(params) // width for _, params in batches), 31)
 
         self.assertTrue(client.calls)
         self.assertTrue(all(len(params) <= 100 for _, params in client.calls))
-        # Every source row is emitted exactly once, despite adaptive batches.
-        cursor = 0
-        for width in (6, 8, 14, 10, 9):
-            batches = []
-            while cursor < len(client.calls) and len(client.calls[cursor][1]) % width == 0:
-                batches.append(client.calls[cursor])
-                cursor += 1
-                if len(batches) > 6:
-                    break
-            self.assertEqual(sum(len(params) // width for _, params in batches), 31)
 
     def test_schema_builds_and_has_no_sensitive_destination_url_columns(self):
         store = InMemoryD1()
