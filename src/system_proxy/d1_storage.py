@@ -26,6 +26,7 @@ from .destination import wilson_lower
 PROTOCOLS = {"http", "socks4", "socks5"}
 OUTCOMES = {"success", "proxy_error", "unknown"}
 MAX_RESPONSE_BYTES = 2_000_000
+D1_MAX_BOUND_PARAMS = 100
 
 
 class D1Error(RuntimeError):
@@ -79,8 +80,10 @@ class D1Client:
     def query(self, sql: str, params=()) -> list[dict]:
         if not isinstance(sql, str) or not 0 < len(sql) <= 100_000:
             raise ValueError("Invalid D1 SQL size")
-        if len(params) > 400:
-            raise ValueError("Too many parameters in one query")
+        if len(params) > D1_MAX_BOUND_PARAMS:
+            raise ValueError(
+                f"D1 supports at most {D1_MAX_BOUND_PARAMS} bound parameters per query"
+            )
         body = json.dumps({
             "sql": sql,
             "params": ["" if p is None else str(p) for p in params],
@@ -141,8 +144,18 @@ def _insert(client, table, cols, rows, *, on_conflict="", expressions=None,
     """Bounded, parameterized multi-row D1 writes with no SQL user input."""
     if not rows:
         return
+    if not cols or len(cols) > D1_MAX_BOUND_PARAMS:
+        raise ValueError("D1 insert column count exceeds the bound-parameter limit")
+    if not isinstance(batch_size, int) or batch_size < 1:
+        raise ValueError("D1 insert batch_size must be a positive integer")
+    # D1 permits at most 100 bound parameters per statement. A fixed row
+    # count is unsafe because tables have different numbers of columns
+    # (e.g. proxy_sources: 6 columns; ranking_snapshots: 14 columns).
+    safe_batch_size = min(batch_size, D1_MAX_BOUND_PARAMS // len(cols))
     expressions = expressions or ["?"] * len(cols)
-    for batch in _chunks(rows, batch_size):
+    if len(expressions) != len(cols):
+        raise ValueError("D1 insert expressions must match the column count")
+    for batch in _chunks(rows, safe_batch_size):
         values = "(" + ",".join(expressions) + ")"
         sql = (
             f"INSERT INTO {table} ({','.join(cols)}) VALUES "
