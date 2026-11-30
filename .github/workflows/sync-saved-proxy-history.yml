@@ -27,13 +27,13 @@ jobs:
         with:
           python-version: '3.13'
 
-      - name: Restore newest saved SQLite history
+      - name: Restore newest saved SQLite history and backups
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p .state
+          mkdir -p .state .state-backups
           artifact=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '[.artifacts[] | select(.name | startswith("proxy-daily-state-")) | select(.expired == false) | select(.workflow_run.head_branch == "main")] | sort_by(.created_at) | last // empty')
           if [[ -z "$artifact" ]]; then
             echo "::error::No unexpired proxy-daily-state artifact from main was found."
@@ -43,9 +43,10 @@ jobs:
           artifact_name=$(jq -r '.name' <<< "$artifact")
           artifact_created=$(jq -r '.created_at' <<< "$artifact")
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > /tmp/proxy-daily-state.zip
-          unzip -p /tmp/proxy-daily-state.zip campaign.sqlite3 > .state/campaign.sqlite3
+          PYTHONPATH=src python3 -m system_proxy.persistence restore-artifact \
+            --archive /tmp/proxy-daily-state.zip --data-dir .state
           echo "Selected artifact: $artifact_name (created $artifact_created)"
-          python3 - <<'PY'
+          PYTHONPATH=src python3 - <<'PY'
           import sqlite3
           db = sqlite3.connect('.state/campaign.sqlite3')
           assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok', 'Saved SQLite history is corrupt'
