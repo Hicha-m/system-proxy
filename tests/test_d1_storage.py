@@ -275,6 +275,18 @@ class D1TransportTests(unittest.TestCase):
             client.query("SELECT 1")
         self.assertNotIn("token-do-not-log",str(exc.exception))
 
+    def test_transport_rejects_more_than_100_bound_parameters(self):
+        opener = self.FakeOpener({
+            "success": True, "result": [{"success": True, "results": []}]
+        })
+        client = D1Client(
+            "a" * 32, "b" * 8 + "-" + "b" * 4 + "-" + "b" * 4
+            + "-" + "b" * 4 + "-" + "b" * 12, "token", opener=opener
+        )
+        with self.assertRaisesRegex(ValueError, "at most 100"):
+            client.query("SELECT ?", list(range(101)))
+        self.assertIsNone(opener.request)
+
     def test_invalid_cloudflare_ids_fail_closed(self):
         with self.assertRaises(ValueError):
             D1Client("not-an-account","not-a-database","token")
