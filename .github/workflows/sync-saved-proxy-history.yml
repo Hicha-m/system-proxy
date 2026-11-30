@@ -1,0 +1,78 @@
+name: Sync saved proxy history to Cloudflare D1
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+# Serialize D1 writes with the daily discovery workflow.
+concurrency:
+  group: proxy-daily-verification
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Restore newest saved SQLite history
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p .state
+          artifact=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '[.artifacts[] | select(.name | startswith("proxy-daily-state-")) | select(.expired == false) | select(.workflow_run.head_branch == "main")] | sort_by(.created_at) | last // empty')
+          if [[ -z "$artifact" ]]; then
+            echo "::error::No unexpired proxy-daily-state artifact from main was found."
+            exit 1
+          fi
+          artifact_id=$(jq -r '.id' <<< "$artifact")
+          artifact_name=$(jq -r '.name' <<< "$artifact")
+          artifact_created=$(jq -r '.created_at' <<< "$artifact")
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > /tmp/proxy-daily-state.zip
+          unzip -p /tmp/proxy-daily-state.zip campaign.sqlite3 > .state/campaign.sqlite3
+          echo "Selected artifact: $artifact_name (created $artifact_created)"
+          python3 - <<'PY'
+          import sqlite3
+          db = sqlite3.connect('.state/campaign.sqlite3')
+          assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok', 'Saved SQLite history is corrupt'
+          assert db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='endpoints'").fetchone(), 'Saved SQLite history has no endpoints table'
+          print({
+              "integrity": "ok",
+              "endpoints": db.execute("SELECT COUNT(*) FROM endpoints").fetchone()[0],
+          })
+          db.close()
+          PY
+
+      - name: Verify required Cloudflare D1 Actions secrets
+        shell: bash
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          for name in CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_D1_DATABASE_ID CLOUDFLARE_API_TOKEN; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Required GitHub Actions secret $name is missing."
+              exit 1
+            fi
+          done
+
+      - name: Sync saved campaign to D1 (no proxy checks)
+        env:
+          PYTHONPATH: src
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 -m system_proxy.d1_storage --db .state/campaign.sqlite3 --apply

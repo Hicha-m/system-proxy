@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from system_proxy.d1_storage import (
     D1Client, D1Error, _event_id, _valid_proxy, apply_reference_sync,
-    plan_reference_sync, main,
+    plan_reference_sync, main, _insert,
 )
 from system_proxy.history import History
 
@@ -29,6 +29,8 @@ class InMemoryD1:
         self.queries = []
 
     def query(self, sql, params=()):
+        if len(params) > 100:
+            raise AssertionError(f"D1 parameter limit exceeded: {len(params)}")
         self.queries.append((sql, tuple(params)))
         with self.conn:
             cur = self.conn.execute(
@@ -44,6 +46,30 @@ class InMemoryD1:
 
 
 class D1SchemaTests(unittest.TestCase):
+    def test_bulk_insert_batches_respect_d1_parameter_limit(self):
+        class RecordingClient:
+            def __init__(self):
+                self.calls = []
+            def query(self, sql, params=()):
+                self.calls.append((sql, tuple(params)))
+
+        client = RecordingClient()
+        # Exercise the column widths used by the D1 sync tables, including
+        # the 14-column ranking snapshot insert.
+        for width in (6, 8, 14, 10, 9):
+            columns = [f"c{i}" for i in range(width)]
+            rows = [
+                tuple(f"r{row}-c{column}" for column in range(width))
+                for row in range(31)
+            ]
+            start = len(client.calls)
+            _insert(client, "test_table", columns, rows, batch_size=20)
+            batches = client.calls[start:]
+            self.assertEqual(sum(len(params) // width for _, params in batches), 31)
+
+        self.assertTrue(client.calls)
+        self.assertTrue(all(len(params) <= 100 for _, params in client.calls))
+
     def test_schema_builds_and_has_no_sensitive_destination_url_columns(self):
         store = InMemoryD1()
         required = {
@@ -248,6 +274,18 @@ class D1TransportTests(unittest.TestCase):
         with self.assertRaises(D1Error) as exc:
             client.query("SELECT 1")
         self.assertNotIn("token-do-not-log",str(exc.exception))
+
+    def test_transport_rejects_more_than_100_bound_parameters(self):
+        opener = self.FakeOpener({
+            "success": True, "result": [{"success": True, "results": []}]
+        })
+        client = D1Client(
+            "a" * 32, "b" * 8 + "-" + "b" * 4 + "-" + "b" * 4
+            + "-" + "b" * 4 + "-" + "b" * 12, "token", opener=opener
+        )
+        with self.assertRaisesRegex(ValueError, "at most 100"):
+            client.query("SELECT ?", list(range(101)))
+        self.assertIsNone(opener.request)
 
     def test_invalid_cloudflare_ids_fail_closed(self):
         with self.assertRaises(ValueError):
