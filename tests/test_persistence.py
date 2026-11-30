@@ -7,12 +7,13 @@ import os
 import sqlite3
 import stat
 import tempfile
+import zipfile
 import unittest
 from pathlib import Path
 
 from system_proxy.history import History
 from system_proxy.persistence import (
-    StorageError, _backup_dir, data_directory, main, prepare, snapshot, status,
+    StorageError, _backup_dir, data_directory, main, prepare, restore_artifact, snapshot, status,
 )
 
 
@@ -115,6 +116,55 @@ class PersistentCodespaceStateTests(unittest.TestCase):
         with self.assertRaises(StorageError):
             prepare(self.state, legacy=self.legacy)
         self.assertFalse((self.state / "campaign.sqlite3").exists())
+
+
+    def test_restore_artifact_restores_new_layout_and_both_backup_generations(self):
+        source_dir = self.root / "artifact-source"
+        source_dir.mkdir()
+        source_db = source_dir / "campaign.sqlite3"
+        self._make_db(source_db)
+        self.assertEqual(snapshot(source_dir), "saved")
+        with sqlite3.connect(source_db) as conn:
+            conn.execute(
+                "INSERT INTO endpoints (ip,port,protocol) VALUES ('9.9.9.9',8080,'http')"
+            )
+        self.assertEqual(snapshot(source_dir), "saved")
+
+        archive_path = self.root / "new-layout.zip"
+        source_backups = _backup_dir(source_dir)
+        with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.write(source_db, ".state/campaign.sqlite3")
+            archive.write(source_backups / "latest.sqlite3",
+                          ".state-backups/latest.sqlite3")
+            archive.write(source_backups / "previous.sqlite3",
+                          ".state-backups/previous.sqlite3")
+
+        result = restore_artifact(archive_path, self.state)
+        self.assertEqual(result["storage"], "restored")
+        self.assertEqual(set(result["archive_backups"]),
+                         {"latest.sqlite3", "previous.sqlite3"})
+        self.assertEqual(result["initialized_backups"], 0)
+        self.assertTrue(result["latest_backup"])
+        self.assertTrue(result["previous_backup"])
+        self.assertEqual(self._count(self.state / "campaign.sqlite3"), 2)
+        self.assertEqual(self._count(_backup_dir(self.state) / "latest.sqlite3"), 2)
+        self.assertEqual(self._count(_backup_dir(self.state) / "previous.sqlite3"), 1)
+
+    def test_restore_artifact_supports_legacy_flat_layout_and_seeds_backups(self):
+        source_db = self.root / "legacy-campaign.sqlite3"
+        self._make_db(source_db)
+        archive_path = self.root / "legacy-layout.zip"
+        with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.write(source_db, "campaign.sqlite3")
+
+        result = restore_artifact(archive_path, self.state)
+        self.assertEqual(result["storage"], "restored")
+        self.assertEqual(result["archive_backups"], [])
+        self.assertEqual(result["initialized_backups"], 2)
+        self.assertTrue(result["latest_backup"])
+        self.assertTrue(result["previous_backup"])
+        self.assertEqual(self._count(self.state / "campaign.sqlite3"), 1)
+        self.assertEqual(status(self.state)["status"], "ok")
 
     def test_cli_rebuild_status_and_snapshot(self):
         with contextlib.redirect_stdout(io.StringIO()) as stream:
