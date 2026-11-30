@@ -39,6 +39,7 @@ jobs:
           artifact_created=$(jq -r '.created_at' <<< "$artifact")
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > /tmp/proxy-daily-state.zip
           unzip -p /tmp/proxy-daily-state.zip campaign.sqlite3 > .state/campaign.sqlite3
+          echo "Selected artifact: $artifact_name (created $artifact_created)"
           python3 - <<'PY'
           import sqlite3
           db = sqlite3.connect('.state/campaign.sqlite3')
@@ -47,8 +48,6 @@ jobs:
           print({
               "integrity": "ok",
               "endpoints": db.execute("SELECT COUNT(*) FROM endpoints").fetchone()[0],
-              "artifact": "${artifact_name}",
-              "created_at": "${artifact_created}",
           })
           db.close()
           PY
