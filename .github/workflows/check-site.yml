@@ -40,23 +40,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - name: Check the requested site
-        if: github.event_name == 'workflow_dispatch'
+      - name: Read back with the client (counts only)
         shell: bash
         env:
           SITE: ${{ inputs.site }}
-          PAGE: ${{ inputs.path }}
-          DURATION: ${{ inputs.duration }}
         run: |
-          case "$DURATION" in
-            stop) args=(stop -- "$SITE") ;;
-            '1 week') args=(check --path="$PAGE" --days 7 -- "$SITE") ;;
-            '1 month') args=(check --path="$PAGE" --days 30 -- "$SITE") ;;
-            '2 months') args=(check --path="$PAGE" --days 60 -- "$SITE") ;;
-            *) args=(check --path="$PAGE" -- "$SITE") ;;
-          esac
-          python3 -m system_proxy.site_check "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Check every site still being followed
-        if: github.event_name == 'schedule'
-        shell: bash
-        run: python3 -m system_proxy.site_check run | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import os
+          from system_proxy.client import get_proxies
+          for protocol in (None, "http", "socks5", "socks4"):
+              print(protocol, len(get_proxies(os.environ["SITE"], only_verified=True, protocol=protocol, limit=1000)))
+          print("with fallback", len(get_proxies(os.environ["SITE"], limit=1000)))
+          PY
