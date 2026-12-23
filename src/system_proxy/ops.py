@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .observability import load_observability, write_private
 from .persistence import data_directory, status as storage_status
-from .retention import prune_history
+from .retention import DEFAULT_DAYS, prune_history
 
 SYNC_STATES = frozenset(("synced", "skipped", "failed", "disabled"))
 SYNC_REASONS = frozenset((
@@ -102,7 +102,7 @@ def health(db: Path, *, now: datetime | None = None) -> dict:
     retention = {"status": "not_checked"}
     if db_ok:
         # Dry-run only; never touch live historical records.
-        preview = prune_history(db, days=90, max_delete=1000,
+        preview = prune_history(db, days=DEFAULT_DAYS, max_delete=50_000,
                                 apply=False, now=moment)
         retention = {"status": preview["status"],
                      "eligible_preview": sum(preview["eligible"].values()),

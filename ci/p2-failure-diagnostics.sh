@@ -92,7 +92,7 @@ with sqlite3.connect(uri,uri=True,timeout=10) as conn:
              "count":n}
             for proto,outcome,n in conn.execute("""
                 SELECT protocol,outcome,COUNT(*) FROM url_checks
-                WHERE checked_at>=? AND target_url='https://example.com/'
+                WHERE checked_at>=? AND target_url IN ('https://www.gstatic.com/generate_204','https://example.com/')
                 GROUP BY protocol,outcome ORDER BY COUNT(*) DESC
             """,(cutoff,))
         ]

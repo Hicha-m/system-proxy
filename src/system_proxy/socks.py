@@ -1,7 +1,7 @@
 """Minimal HTTP CONNECT, SOCKS4a and SOCKS5 NO-AUTH tunnels for a fixed HTTPS test target.
 
 No external dependencies, credentials or arbitrary destination requests.
-The proxy resolves example.com; the TLS client verifies its certificate.
+The proxy resolves the reference host; the TLS client verifies its certificate.
 """
 from __future__ import annotations
 
@@ -13,9 +13,8 @@ from urllib.error import HTTPError
 
 from .collect import normalize_endpoint
 from .deadline import DeadlineSocket
+from .reference import EXPECTED_STATUS, HOST, PORT, TARGET, request_bytes
 
-HOST = "example.com"
-PORT = 443
 # Connect, handshake, TLS and HTTP may each take up to one timeout.
 BUDGET_FACTOR = 4
 
@@ -98,18 +97,14 @@ def probe_tunnel(ip: str, port: int, timeout: float, protocol: str) -> tuple[boo
         raw.arm()  # The TLS handshake is bounded as a whole by this timeout.
         with ssl.create_default_context().wrap_socket(conn, server_hostname=HOST) as tls:
             stream = DeadlineSocket(tls, per_operation=timeout, deadline=deadline)
-            stream.sendall(b"GET / HTTP/1.1\r\nHost: example.com\r\n"
-                           b"User-Agent: system-proxy-checker/0.1\r\n"
-                           b"Connection: close\r\n\r\n")
+            stream.sendall(request_bytes("system-proxy-checker/0.1"))
             result = bytearray()
-            while len(result) < 128_000:
-                chunk = stream.recv(min(8192, 128_000 - len(result)))
+            while b"\r\n\r\n" not in result and len(result) < 16_384:
+                chunk = stream.recv(min(4096, 16_384 - len(result)))
                 if not chunk:
                     break
                 result.extend(chunk)
-                if b"Example Domain" in result and b"\r\n\r\n" in result:
-                    break
-            headers, divider, body = bytes(result).partition(b"\r\n\r\n")
+            headers, divider, _ = bytes(result).partition(b"\r\n\r\n")
             fields = headers.split(b"\r\n", 1)[0].split(b" ", 2)
             if (not divider or len(fields) < 2 or not fields[0].startswith(b"HTTP/1.")
                     or not fields[1].isdigit()):
@@ -117,8 +112,8 @@ def probe_tunnel(ip: str, port: int, timeout: float, protocol: str) -> tuple[boo
             status = int(fields[1])
             if status in (403, 407, 429) or status >= 500:
                 # Authenticated by TLS: the target answered, not the proxy.
-                raise HTTPError(f"https://{HOST}/", status, "target status", {}, None)
-            if status != 200 or b"Example Domain" not in body:
+                raise HTTPError(TARGET, status, "target status", {}, None)
+            if status != EXPECTED_STATUS:
                 return False, "unexpected_response"
             return True, "verified_https_content"
 

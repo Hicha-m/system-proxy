@@ -21,8 +21,8 @@ from .persistence import data_directory
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-from .campaign import TARGET
 from .destination import wilson_lower
+from .reference import IN_TARGETS, REFERENCE_TARGETS
 
 PROTOCOLS = {"http", "socks4", "socks5"}
 OUTCOMES = {"success", "proxy_error", "unknown"}
@@ -227,10 +227,10 @@ def plan_reference_sync(sqlite_path: Path, *, max_endpoints: int = 5000,
         if _has_table(conn, "url_checks"):
             proven = set(conn.execute(
                 "SELECT DISTINCT ip,port,protocol FROM url_checks "
-                "WHERE target_url=? AND outcome='success'", (TARGET,)))
+                f"WHERE {IN_TARGETS} AND outcome='success'", REFERENCE_TARGETS))
             recent = set(conn.execute(
                 "SELECT DISTINCT ip,port,protocol FROM url_checks "
-                "WHERE target_url=? AND checked_at>=?", (TARGET, threshold)))
+                f"WHERE {IN_TARGETS} AND checked_at>=?", (*REFERENCE_TARGETS, threshold)))
 
         def priority(key):
             return (key not in recent, key not in proven)
@@ -280,9 +280,9 @@ def plan_reference_sync(sqlite_path: Path, *, max_endpoints: int = 5000,
         if _has_table(conn, "url_checks"):
             rows = conn.execute(
                 "SELECT ip,port,protocol,outcome,latency_ms,checked_at "
-                "FROM url_checks WHERE target_url=? AND checked_at>=? "
+                f"FROM url_checks WHERE {IN_TARGETS} AND checked_at>=? "
                 "ORDER BY checked_at DESC,rowid DESC",
-                (TARGET, threshold),
+                (*REFERENCE_TARGETS, threshold),
             ).fetchall()
             rows.sort(key=lambda row: priority(row[:3]))  # stable: newest first
             for ip, port, proto, outcome, latency, checked_at in rows:
@@ -306,7 +306,7 @@ def plan_reference_sync(sqlite_path: Path, *, max_endpoints: int = 5000,
             grouped = {}
             for ip,port,proto,outcome,stamp in conn.execute(
                 "SELECT ip,port,protocol,outcome,checked_at FROM url_checks "
-                "WHERE target_url=? ORDER BY checked_at,rowid", (TARGET,)
+                f"WHERE {IN_TARGETS} ORDER BY checked_at,rowid", REFERENCE_TARGETS
             ):
                 key = ip,port,proto
                 if key not in reference_keys:
@@ -336,9 +336,9 @@ def plan_reference_sync(sqlite_path: Path, *, max_endpoints: int = 5000,
                 "SELECT substr(checked_at,1,10),protocol,COUNT(*),"
                 "SUM(CASE WHEN outcome='success' THEN 1 ELSE 0 END),"
                 "SUM(CASE WHEN outcome='proxy_error' THEN 1 ELSE 0 END) "
-                "FROM url_checks WHERE target_url=? AND checked_at>=? "
+                f"FROM url_checks WHERE {IN_TARGETS} AND checked_at>=? "
                 "GROUP BY substr(checked_at,1,10),protocol",
-                (TARGET, threshold),
+                (*REFERENCE_TARGETS, threshold),
             ):
                 if protocol in PROTOCOLS:
                     stats.append((

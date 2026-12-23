@@ -10,8 +10,8 @@ import ipaddress
 import socket
 import ssl
 
-HOST = "example.com"
-PORT = 443
+from .reference import EXPECTED_STATUS, HOST, PORT, request_bytes
+
 STAGES = ("dns", "tcp", "tls", "http")
 STATES = frozenset({"ok", "failed", "blocked", "inconclusive"})
 
@@ -96,22 +96,15 @@ def diagnose_direct_https(timeout: float = 3.0, *, resolver=None,
         with secure:
             try:
                 secure.settimeout(timeout)
-                secure.sendall(
-                    b"GET / HTTP/1.1\r\n"
-                    b"Host: example.com\r\n"
-                    b"User-Agent: system-proxy-network-diagnostic/0.1\r\n"
-                    b"Connection: close\r\n\r\n"
-                )
+                secure.sendall(request_bytes("system-proxy-network-diagnostic/0.1"))
                 response = bytearray()
-                while len(response) < 128_000:
-                    block = secure.recv(min(8192, 128_000-len(response)))
+                while b"\r\n\r\n" not in response and len(response) < 16_384:
+                    block = secure.recv(min(4096, 16_384-len(response)))
                     if not block:
                         break
                     response.extend(block)
-                    if b"Example Domain" in response and b"\r\n\r\n" in response:
-                        break
                 raw = bytes(response)
-                headers, marker, body = raw.partition(b"\r\n\r\n")
+                headers, marker, _ = raw.partition(b"\r\n\r\n")
                 line = headers.split(b"\r\n", 1)[0]
                 parts = line.split(b" ", 2)
                 if not marker or len(parts) < 2 or not parts[0].startswith(b"HTTP/1."):
@@ -119,18 +112,14 @@ def diagnose_direct_https(timeout: float = 3.0, *, resolver=None,
                                   "reason": "malformed_http_response"})
                     return {"status": "inconclusive", "failed_stage": "http",
                             "reason": "malformed_http_response", "steps": steps}
-                if parts[1] != b"200":
+                if parts[1] != str(EXPECTED_STATUS).encode():
                     reason = ("rate_limited" if parts[1] == b"429"
                               else "access_denied" if parts[1] == b"403"
+                              else "unexpected_content" if parts[1] == b"200"
                               else "unexpected_http_status")
                     steps.append({"stage": "http", "status": "failed", "reason": reason})
                     return {"status": "failed", "failed_stage": "http",
                             "reason": reason, "steps": steps}
-                if b"Example Domain" not in body:
-                    steps.append({"stage": "http", "status": "failed",
-                                  "reason": "unexpected_content"})
-                    return {"status": "failed", "failed_stage": "http",
-                            "reason": "unexpected_content", "steps": steps}
                 success("http")
                 return {"status": "ok", "failed_stage": None,
                         "reason": "verified_https_content", "steps": steps}

@@ -4,7 +4,7 @@ Le job `network` du pipeline `live` est **explicite** : il ne s'exécute jamais 
 
 ## Étapes et classifications
 
-La connexion directe vers **`example.com:443`** est testée en quatre étapes :
+La connexion directe vers **`www.gstatic.com:443`** est testée en quatre étapes :
 
 | Étape | Ce qui est vérifié | Exemples de raisons |
 |---|---|---|
@@ -26,7 +26,7 @@ L'objet JSON indique `direct.status`, `direct.failed_stage`, `direct.reason`, `d
 
 Un échec de la connexion directe ne stoppe plus automatiquement le diagnostic.
 
-Le job tente d'abord une page GeoNode de 50 candidats. Si cette source échoue ou ne fournit aucun candidat valide, il essaie une seule fois la liste HProxy (plafond de 8 Mo et 30 000 lignes), puis conserve au maximum 50 candidats. Il teste ensuite au maximum 4 HTTP, 2 SOCKS5 et 2 SOCKS4a, avec deux workers, trois secondes par tentative et **toujours `https://example.com/` via chaque proxy**. Les proxys ne sont marqués `passed` que si leur propre tunnel TLS et la réponse HTTPS de référence sont vérifiés. La validation directe n'est pas une condition préalable aux tests indépendants des proxies.
+Le job tente d'abord une page GeoNode de 50 candidats. Si cette source échoue ou ne fournit aucun candidat valide, il essaie une seule fois la liste HProxy (plafond de 8 Mo et 30 000 lignes), puis conserve au maximum 50 candidats. Il teste ensuite au maximum 4 HTTP, 2 SOCKS5 et 2 SOCKS4a, avec deux workers, trois secondes par tentative et **toujours `https://www.gstatic.com/generate_204` via chaque proxy**. Les proxys ne sont marqués `passed` que si leur propre tunnel TLS et la réponse HTTPS de référence sont vérifiés. La validation directe n'est pas une condition préalable aux tests indépendants des proxies.
 
 Le tableau `collection.sources` fournit pour chaque source un résultat assaini : par exemple `source_http_forbidden`, `source_rate_limited`, `source_network_error` ou `source_invalid_or_oversized_response`. Aucune exception brute ni URL avec authentifiants n'est émise.
 

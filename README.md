@@ -175,7 +175,7 @@ Voir [fonctionnement, limites et prochains travaux](docs/COLLECTOR_MVP.md).
 ### Contrôle SOCKS4a / SOCKS5 et sélection locale
 
 ```bash
-# Test HTTPS (example.com) au travers de SOCKS5 puis SOCKS4a :
+# Test HTTPS (www.gstatic.com) au travers de SOCKS5 puis SOCKS4a :
 system-proxy-check --input proxies.json --protocol socks5 --db proxy-history.sqlite3 --max-checks 25
 system-proxy-check --input proxies.json --protocol socks4 --db proxy-history.sqlite3 --max-checks 25
 
@@ -186,7 +186,7 @@ system-proxy-select --db proxy-history.sqlite3 --protocol socks5
 system-proxy-select --db proxy-history.sqlite3 --protocol socks5 --domain example.com
 ```
 
-Les contrôles SOCKS prennent en charge SOCKS4a et SOCKS5 sans authentification, et **vérifient le certificat TLS** du site fixe `example.com`. La commande de sélection ne fait **aucune requête**, échoue sans résultats suffisamment récents ; la passerelle locale ci-dessous peut exploiter sa liste de candidats vérifiés.
+Les contrôles SOCKS prennent en charge SOCKS4a et SOCKS5 sans authentification, et **vérifient le certificat TLS** du site fixe `www.gstatic.com`. La commande de sélection ne fait **aucune requête**, échoue sans résultats suffisamment récents ; la passerelle locale ci-dessous peut exploiter sa liste de candidats vérifiés.
 
 Voir [la documentation de la sélection et des contrôles SOCKS](docs/SOCKS_AND_SELECTION.md).
 
@@ -236,7 +236,7 @@ PYTHONPATH=src python3 -m system_proxy.project_export \
 
 Les listes par projet sont en JSON et TXT, et n'incluent que des proxies avec
 **au moins deux succes**, un test recent et un score minimal. Pour l'instant,
-la verification active concerne **https://example.com/** uniquement : un proxy
+la verification active concerne **https://www.gstatic.com/generate_204** uniquement : un proxy
 reference ici n'est pas automatiquement valide pour un autre site.
 
 Voir [la routine quotidienne et les exports](docs/DAILY_VERIFICATION.md).

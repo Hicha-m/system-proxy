@@ -22,7 +22,7 @@ Les bases SQLite, exports de proxies et rapports sont ignorés par Git (`.gitign
 
 ## Qu'est-ce qu'un « passed » ?
 
-1. On contrôle **directement** que `https://example.com/` renvoie 200 et un contenu reconnaissable. Si la destination de test ne fonctionne pas depuis notre réseau, tous les essais correspondants sont classés `unavailable` plutôt que `failed`.
+1. On contrôle **directement** que `https://www.gstatic.com/generate_204` renvoie bien 204. Si la destination de test ne fonctionne pas depuis notre réseau, tous les essais correspondants sont classés `unavailable` plutôt que `failed`.
 2. Pour le candidat `IP:port`, le vérificateur configure une connexion HTTPS **par tunnel CONNECT HTTP**, avec vérification normale du certificat TLS et du nom d'hôte.
 3. On n'enregistre `passed` que lorsque la réponse est 200 avec le contenu attendu ; `failed` pour la réponse inattendue ou l'erreur réseau ; `unavailable` pour un protocole non pris en charge ou une destination de test indisponible.
 4. Chaque résultat est horodaté en UTC, avec latence lorsque mesurable et raison d'échec réduite à une catégorie.

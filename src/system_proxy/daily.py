@@ -1,6 +1,6 @@
 """Daily proxy discovery and reliability checks with durable SQLite history.
 
-The reference target is deliberately fixed. A result on example.com does not
+The reference target is deliberately fixed. A success there does not
 prove a proxy will work for an unrelated destination.
 """
 from __future__ import annotations
@@ -16,10 +16,11 @@ from pathlib import Path
 from .persistence import data_directory
 
 from .campaign import (
-    TARGET, _execute_batch, collect_inventory, reference_checker,
+    _execute_batch, collect_inventory, reference_checker,
 )
 from .destination import DestinationHealth
 from .history import History
+from .reference import IN_TARGETS, REFERENCE_TARGETS
 from .verification import verify_candidates
 from .project_export import export_projects
 
@@ -60,7 +61,7 @@ def plan_checks(conn, *, previous_keys: set[tuple[str, int, str]],
     latest = {}
     for ip, port, protocol, outcome, stamp in conn.execute(
         "SELECT ip,port,protocol,outcome,checked_at FROM url_checks "
-        "WHERE target_url=? ORDER BY checked_at,rowid", (TARGET,)
+        f"WHERE {IN_TARGETS} ORDER BY checked_at,rowid", REFERENCE_TARGETS
     ):
         latest[(ip, port, protocol)] = (outcome, stamp)
 

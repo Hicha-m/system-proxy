@@ -19,8 +19,8 @@ from urllib.parse import quote
 
 from .field_validation import REASON_CODES
 from .persistence import data_directory
+from .reference import IN_TARGETS, REFERENCE_TARGETS
 
-REFERENCE = "https://example.com/"
 # Only known PUBLIC catalogue identifiers may be shown in private reports.
 # Imported source labels are untrusted data and may resemble credentials.
 PUBLIC_SOURCE_IDS = frozenset({
@@ -121,11 +121,11 @@ def load_observability(db: Path, *, days: int = 14,
                     """, (days,))
                 ]
             if "url_checks" in tables:
-                report["reference_outcomes"] = _counts(conn.execute("""
+                report["reference_outcomes"] = _counts(conn.execute(f"""
                     SELECT outcome,COUNT(*) FROM url_checks
-                    WHERE checked_at>=? AND target_url=?
+                    WHERE checked_at>=? AND {IN_TARGETS}
                     GROUP BY outcome
-                """, (cutoff, REFERENCE)))
+                """, (cutoff, *REFERENCE_TARGETS)))
             if "checks" in tables:
                 report["checks_by_status"] = _counts(conn.execute("""
                     SELECT status, COUNT(*) FROM checks

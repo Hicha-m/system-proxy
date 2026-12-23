@@ -8,6 +8,7 @@ from contextlib import closing
 from pathlib import Path
 
 from .persistence import data_directory
+from .reference import IN_TARGETS, REFERENCE_TARGETS
 
 
 def load_status(db: Path, *, days: int = 14) -> dict:
@@ -30,7 +31,7 @@ def load_status(db: Path, *, days: int = 14) -> dict:
             FROM daily_runs ORDER BY day DESC LIMIT ?
         """, (days,))]
         total_checks = conn.execute(
-            "SELECT COUNT(*) FROM url_checks WHERE target_url='https://example.com/'"
+            f"SELECT COUNT(*) FROM url_checks WHERE {IN_TARGETS}", REFERENCE_TARGETS
         ).fetchone()[0]
         protocol_counts = dict(conn.execute(
             "SELECT protocol,COUNT(*) FROM endpoints GROUP BY protocol"

@@ -47,7 +47,7 @@ def run_diagnostic(*, direct_check=direct_baseline_details,
                    source_check=diagnose_source,
                    urllib_check=compare_urllib) -> dict:
     # The direct reference check is diagnostic, NOT a prerequisite to the
-    # independent proxy checks, which still verify example.com over TLS.
+    # independent proxy checks, which still verify the reference host over TLS.
     try:
         direct = direct_check(3.0)
     except Exception:
@@ -165,7 +165,7 @@ def run_diagnostic(*, direct_check=direct_baseline_details,
         "live_proxy_available": proxy_pass,
         "tested_endpoints": total_checked,
         "tests_completed": total_checked > 0,
-        "scope": "bounded_public_proxy_sources_fixed_https_example_com_only",
+        "scope": "bounded_public_proxy_sources_fixed_https_reference_only",
     }
 
 

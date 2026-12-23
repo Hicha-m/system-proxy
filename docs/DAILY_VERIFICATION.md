@@ -34,7 +34,7 @@ positif, un score >= 30 et un controle dans les 24 derniere heures.
 Regler les profils dans 'config/proxy-projects.json'. Chacun porte :
 - 'name' : identifiant unique, utilise comme nom de repertoire ;
 - 'protocol' : http, socks4 ou socks5 ;
-- 'target_url' : actuellement **https://example.com/** uniquement ;
+- 'target_url' : actuellement **https://www.gstatic.com/generate_204** uniquement ;
 - 'min_successes', 'min_score', 'max_age_hours', 'limit'.
 
 Chaque profil produit, dans 'exports/<name>/':
@@ -45,7 +45,7 @@ Ne pas copier une base SQLite ni un fichier export directement dans un depot
 public si des informations operationnelles doivent rester privees. Pour les
 integrations, recuperer l'artefact du run GitHub Actions ou partager les
 exports par un stockage controle. Ces exports ne garantissent PAS une
-compatibilite avec un autre site : un proxy reussi sur example.com peut etre
+compatibilite avec un autre site : un proxy reussi sur www.gstatic.com peut etre
 bloque sur une autre destination. Les controles actifs d'autres URLs
 necessitent un profil cible approuve et des validations specifiques.
 
@@ -89,7 +89,7 @@ sont facturees/decomptees independamment des heures de Codespaces.
 
 ## Risques et limites
 
-- La seule destination de test approuvee dans cette version est example.com.
+- La seule destination de test approuvee dans cette version est www.gstatic.com.
   Un grand nombre de connexions quotidiennes vers un service tiers exige le
   respect de sa capacite et de ses regles ; idealement utiliser un endpoint
   de reference sous son propre controle.

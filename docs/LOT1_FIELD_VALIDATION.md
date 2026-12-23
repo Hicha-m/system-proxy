@@ -6,7 +6,7 @@ Le pipeline MCP `lot1-live` est **explicitement opt-in** et séparé des tests
 hors réseau. Il ouvre uniquement des connexions TCP vers des IPs publiques
 déjà présentes dans la base de system-proxy, sur les **ports autorisés par le
 profil actuel du propriétaire** (80, 443, 1080, 3128, 8000, 8080, 8081, 8888).
-Chaque proxy est interrogé vers la seule référence HTTPS `example.com:443`,
+Chaque proxy est interrogé vers la seule référence HTTPS `www.gstatic.com:443`,
 avec vérification du certificat TLS et du contenu attendu. Aucun site tiers
 arbitraire n'est utilisé.
 
