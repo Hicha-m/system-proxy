@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from .persistence import data_directory
@@ -14,7 +15,7 @@ def load_status(db: Path, *, days: int = 14) -> dict:
         raise ValueError("days must be between 1 and 90")
     if not db.is_file():
         return {"status": "no_database", "db": str(db)}
-    with sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True) as conn:
+    with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         tables = {row[0] for row in conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table'"
         )}

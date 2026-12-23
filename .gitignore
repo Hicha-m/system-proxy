@@ -40,4 +40,5 @@ config/*.private.yaml
 *.secrets.yaml
 exports/
 .state/
+.state-backups/
 target-exports/

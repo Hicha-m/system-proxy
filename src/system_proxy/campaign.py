@@ -7,10 +7,11 @@ A candidate is not a working proxy until a complete HTTPS check passes.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import time
 from collections import Counter
-from datetime import datetime, timezone
+from dataclasses import replace
 from pathlib import Path
 
 from .persistence import data_directory
@@ -18,7 +19,7 @@ from .persistence import data_directory
 from .collect import Collector, http_fetch, normalize_endpoint
 from .destination import DestinationHealth, Observation, wilson_lower
 from .history import History
-from .verification import verify_candidates
+from .verification import direct_baseline, verify_candidates
 
 PUBLIC_FEEDS = (
     ("speedx-http", "https://raw.githubusercontent.com/TheSpeedX/SOCKS-List/master/http.txt", "http"),
@@ -99,7 +100,7 @@ def collect_inventory(h: History, *, max_candidates: int = 25000,
                 except (ValueError,TypeError,OverflowError):
                     continue
             sources[name] = {"candidate_count":accepted,"errors":0}
-        except (OSError,ValueError,UnicodeError):
+        except (OSError,ValueError,UnicodeError,http.client.HTTPException):
             sources[name] = {"candidate_count":0,"errors":1}
     h.import_candidates(list(inventory.values()))
     return {"unique_endpoints": len(inventory), "sources": sources,
@@ -132,6 +133,8 @@ def run(*, db: Path, max_checks: int = 10000, timeout: float = 2.0,
                           "sources":inventory["sources"]},sort_keys=True),flush=True)
         checked = Counter()
         attempts = 0
+        stopped = False
+        reference_check = reference_checker(verifier)
         # Iterate over all known candidate protocols, not just the first page.
         for protocol in ("http", "socks4", "socks5"):
             rows = history.conn.execute(
@@ -141,6 +144,7 @@ def run(*, db: Path, max_checks: int = 10000, timeout: float = 2.0,
             pending = []
             for ip, port, proto in rows:
                 if attempts >= max_checks or time.monotonic()-started >= runtime_seconds:
+                    stopped = True
                     break
                 if not refresh:
                     recent = history.conn.execute(
@@ -154,14 +158,16 @@ def run(*, db: Path, max_checks: int = 10000, timeout: float = 2.0,
                 pending.append((ip, port, proto))
                 if len(pending) >= min(batch_size, max_checks-attempts):
                     _execute_batch(history, health, pending, timeout, workers,
-                                   checked, verifier)
+                                   checked, verifier, reference_check)
                     attempts += len(pending)
                     pending = []
             if pending and attempts < max_checks and time.monotonic()-started < runtime_seconds:
                 _execute_batch(history,health,pending[:max_checks-attempts],
-                               timeout,workers,checked,verifier)
+                               timeout,workers,checked,verifier,reference_check)
                 attempts += min(len(pending),max_checks-attempts)
-            if attempts >= max_checks or time.monotonic()-started >= runtime_seconds:
+            elif pending:
+                stopped = True
+            if stopped:
                 break
         # Efficient SQL ranking for a large inventory. Don't call the
         # per-record report which is intended only for small interactive lists.
@@ -196,14 +202,32 @@ def run(*, db: Path, max_checks: int = 10000, timeout: float = 2.0,
             "max_checks":max_checks,
             "db":str(db),
             "ranking":rankings,
-            "complete": attempts >= max_checks,
+            "complete": not stopped,
         }
 
 
-def _execute_batch(history, health, entries, timeout, workers, totals, verifier):
+def reference_checker(verifier):
+    """Direct check of the reference site, only when real probes are in use."""
+    if verifier is verify_candidates:
+        return lambda: direct_baseline(5.0)
+    return None
+
+
+def _execute_batch(history, health, entries, timeout, workers, totals, verifier,
+                   reference_check=None) -> bool:
+    """Store one batch. Return False if the reference site itself was down."""
     checks = verifier(entries, timeout=timeout, workers=workers,
                       max_candidates=len(entries), baseline=False)
     # Run only for example.com; all existing probes verify TLS and known content.
+    reference_ok = True
+    if (reference_check is not None and checks
+            and not any(c.status == "passed" for c in checks)):
+        # Nothing passed: a local or reference outage must not be stored as
+        # a failure of every proxy in the batch (72-hour cooldown).
+        reference_ok = bool(reference_check())
+        if not reference_ok:
+            checks = [replace(c, status="unavailable", reason="check_target_unavailable")
+                      if c.status == "failed" else c for c in checks]
     history.add_checks(checks)
     outcomes = Counter(c.status for c in checks)
     print("MCP_PROGRESS " + json.dumps({"event":"batch","checked":len(checks),
@@ -227,6 +251,7 @@ def _execute_batch(history, health, entries, timeout, workers, totals, verifier)
             latency_ms=check.latency_ms,
             observed_at=check.checked_at,
         ))
+    return reference_ok
 
 
 def main(argv=None) -> int:

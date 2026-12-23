@@ -5,6 +5,8 @@ set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$ROOT"
 export PROXY_D1_SYNC_ENABLED=0
+# No transfer is intended here, so a disabled sync is not a failure.
+export PROXY_D1_BOOTSTRAP=1
 export PROXY_DAILY_MAX_CHECKS="${PROXY_BOOTSTRAP_MAX_CHECKS:-40}"
 export PROXY_DAILY_WORKERS="${PROXY_BOOTSTRAP_WORKERS:-4}"
 export PROXY_DAILY_TIMEOUT="${PROXY_BOOTSTRAP_TIMEOUT:-2}"

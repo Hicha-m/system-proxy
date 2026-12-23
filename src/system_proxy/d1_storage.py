@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import ipaddress
 import json
 import os
@@ -17,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .persistence import data_directory
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from .campaign import TARGET
@@ -111,7 +112,13 @@ class D1Client:
                     self._sleep(1 + attempt * 2)
                     continue
                 raise D1Error(f"D1 HTTP request failed (status {exc.code})") from None
-            except (URLError, TimeoutError, OSError, ValueError) as exc:
+            except (OSError, http.client.HTTPException):
+                # Every statement is an idempotent upsert: safe to resend.
+                if attempt < 2:
+                    self._sleep(1 + attempt * 2)
+                    continue
+                raise D1Error("D1 request failed after retries") from None
+            except ValueError:
                 raise D1Error("D1 request failed or returned invalid JSON") from None
             if not isinstance(payload, dict) or not payload.get("success"):
                 raise D1Error("D1 API reported a query failure")
@@ -212,6 +219,22 @@ def plan_reference_sync(sqlite_path: Path, *, max_endpoints: int = 5000,
         if not _has_table(conn, "endpoints"):
             raise ValueError("Not a recognized campaign database")
         seen = now.isoformat()
+        # The caps are far below the inventory size. Without this priority the
+        # sync keeps the lowest IPs and the last checks (mostly retried
+        # failures), and the proxies that work never reach D1.
+        proven, recent = set(), set()
+        threshold = (now - timedelta(hours=since_hours)).isoformat()
+        if _has_table(conn, "url_checks"):
+            proven = set(conn.execute(
+                "SELECT DISTINCT ip,port,protocol FROM url_checks "
+                "WHERE target_url=? AND outcome='success'", (TARGET,)))
+            recent = set(conn.execute(
+                "SELECT DISTINCT ip,port,protocol FROM url_checks "
+                "WHERE target_url=? AND checked_at>=?", (TARGET, threshold)))
+
+        def priority(key):
+            return (key not in recent, key not in proven)
+
         selected = []
         if _has_table(conn, "provenance"):
             # Prefer recently seen sources under a bounded first-sync budget,
@@ -224,20 +247,22 @@ def plan_reference_sync(sqlite_path: Path, *, max_endpoints: int = 5000,
                 "WHERE p.ip=e.ip AND p.port=e.port AND p.protocol=e.protocol),?) "
                 "FROM endpoints e "
                 "WHERE e.protocol IN ('http','socks4','socks5') "
-                "ORDER BY 5 DESC,e.ip,e.port,e.protocol LIMIT ?"
+                "ORDER BY 5 DESC,e.ip,e.port,e.protocol"
             )
-            cursor = conn.execute(sql, (seen,seen,max_endpoints))
+            cursor = conn.execute(sql, (seen,seen))
         else:
             cursor = (
                 (*row,seen,seen) for row in conn.execute(
                     "SELECT ip,port,protocol FROM endpoints "
                     "WHERE protocol IN ('http','socks4','socks5') "
-                    "ORDER BY ip,port,protocol LIMIT ?", (max_endpoints,)
+                    "ORDER BY ip,port,protocol"
                 )
             )
         for ip, port, proto, first_seen, last_seen in cursor:
             if _valid_proxy(ip, port, proto):
                 selected.append((ip,port,proto,first_seen,last_seen))
+        selected.sort(key=lambda row: priority(row[:3]))  # stable
+        del selected[max_endpoints:]
         selected_keys = {(r[0],r[1],r[2]) for r in selected}
         sources = []
         if _has_table(conn, "provenance"):
@@ -252,14 +277,15 @@ def plan_reference_sync(sqlite_path: Path, *, max_endpoints: int = 5000,
                     break
         events = []
         reference_keys = set()
-        threshold = (now - timedelta(hours=since_hours)).isoformat()
         if _has_table(conn, "url_checks"):
-            for ip, port, proto, outcome, latency, checked_at in conn.execute(
+            rows = conn.execute(
                 "SELECT ip,port,protocol,outcome,latency_ms,checked_at "
                 "FROM url_checks WHERE target_url=? AND checked_at>=? "
-                "ORDER BY checked_at DESC,rowid DESC LIMIT ?",
-                (TARGET, threshold, max_events * 2),
-            ):
+                "ORDER BY checked_at DESC,rowid DESC",
+                (TARGET, threshold),
+            ).fetchall()
+            rows.sort(key=lambda row: priority(row[:3]))  # stable: newest first
+            for ip, port, proto, outcome, latency, checked_at in rows:
                 key = ip,port,proto
                 if key not in selected_keys or outcome not in OUTCOMES:
                     continue

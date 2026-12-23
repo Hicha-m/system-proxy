@@ -8,17 +8,15 @@ from __future__ import annotations
 
 import concurrent.futures
 import http.client
-import ipaddress
 import socket
 import ssl
 import time
 from dataclasses import dataclass
 from urllib.error import HTTPError, URLError
-from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
 from typing import Callable
 
 from .collect import normalize_endpoint
-from .socks import SocksNegotiationError, probe_socks
+from .socks import SocksNegotiationError, probe_socks, probe_tunnel
 
 
 @dataclass(frozen=True)
@@ -32,24 +30,12 @@ class Check:
     checked_at: str
 
 
-def probe_http(ip: str, port: int, timeout: float, *, target: str = "https://example.com/") -> tuple[bool, str]:
+def probe_http(ip: str, port: int, timeout: float) -> tuple[bool, str]:
     """Verify TLS through HTTP CONNECT and an expected safe response body.
 
-    The target is deliberately hard-coded by the caller; this is NOT an
-    arbitrary-URL fetch API. The TLS chain and hostname are verified by Python.
+    The destination is fixed; this is NOT an arbitrary-URL fetch API.
     """
-    normalize_endpoint(f"{ip}:{port}")
-    if not (0 < timeout <= 30):
-        raise ValueError("Invalid timeout")
-    proxy = f"http://{ip}:{port}"
-    opener = build_opener(ProxyHandler({"https": proxy}),
-                          HTTPSHandler(context=ssl.create_default_context()))
-    request = Request(target, headers={"User-Agent": "system-proxy-checker/0.1"})
-    with opener.open(request, timeout=timeout) as response:
-        content = response.read(128_000)
-        if response.status != 200 or b"Example Domain" not in content:
-            return False, "unexpected_response"
-    return True, "verified_https_content"
+    return probe_tunnel(ip, port, timeout, "http")
 
 
 def direct_baseline_details(timeout: float) -> dict:

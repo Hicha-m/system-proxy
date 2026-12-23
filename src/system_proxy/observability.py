@@ -12,10 +12,12 @@ import os
 import sqlite3
 import tempfile
 from collections import Counter
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
+from .field_validation import REASON_CODES
 from .persistence import data_directory
 
 REFERENCE = "https://example.com/"
@@ -35,7 +37,7 @@ CATEGORIES = {
     "connected": "connected", "connect_error": "connect_error",
     "denied": "denied",
 }
-REASONS = frozenset({
+REASONS = REASON_CODES | frozenset({
     "ok", "timeout", "tls_error", "dns_resolution_failed",
     "network_policy_denied", "proxy_connection_error", "proxy_or_target_denied",
     "connection_error", "invalid_response", "network", "handshake", "policy",
@@ -92,7 +94,7 @@ def load_observability(db: Path, *, days: int = 14,
     report["database_bytes"] = path.stat().st_size
     uri = "file:" + quote(str(path.resolve()), safe="/") + "?mode=ro"
     try:
-        with sqlite3.connect(uri, uri=True, timeout=4) as conn:
+        with closing(sqlite3.connect(uri, uri=True, timeout=4)) as conn:
             conn.execute("PRAGMA query_only=ON")
             conn.execute("PRAGMA busy_timeout=4000")
             tables = {r[0] for r in conn.execute(

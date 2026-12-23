@@ -23,18 +23,23 @@ if [[ "${PROXY_D1_SYNC_ENABLED:-1}" == "1" ]]; then
 else
   python3 -m system_proxy.ops record-sync --data-dir "$DATA_DIR" \
     --status disabled --reason owner_disabled
-  printf '{"status":"failed","reason":"d1_sync_disabled"}\n' >&2
-  exit 1
+  if [[ "${PROXY_D1_BOOTSTRAP:-0}" != "1" ]]; then
+    printf '{"status":"failed","reason":"d1_sync_disabled"}\n' >&2
+    exit 1
+  fi
 fi
 
 # Maintenance defaults to a read-only 90-day preview. Explicit opt-in
-# is required to remove up to 1,000 old duplicate observations. The
+# is required to remove old duplicate observations. A daily run adds up to
+# 30,000 rows, so the default cap must exceed that to stop the growth. The
 # retention module creates and checks a SQLite snapshot before changes.
+RETENTION_DAYS="${PROXY_RETENTION_DAYS:-90}"
+RETENTION_MAX_DELETE="${PROXY_RETENTION_MAX_DELETE:-50000}"
 if [[ "${PROXY_RETENTION_AUTO_APPLY:-0}" == "1" ]]; then
   python3 -m system_proxy.retention \
-    --db "$DATA_DIR/campaign.sqlite3" --days 90 --max-delete 1000 --apply
+    --db "$DATA_DIR/campaign.sqlite3" --days "$RETENTION_DAYS" --max-delete "$RETENTION_MAX_DELETE" --apply
 else
   python3 -m system_proxy.retention \
-    --db "$DATA_DIR/campaign.sqlite3" --days 90 --max-delete 1000
+    --db "$DATA_DIR/campaign.sqlite3" --days "$RETENTION_DAYS" --max-delete "$RETENTION_MAX_DELETE"
 fi
 python3 -m system_proxy.ops report --db "$DATA_DIR/campaign.sqlite3"

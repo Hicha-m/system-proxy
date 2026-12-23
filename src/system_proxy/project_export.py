@@ -28,6 +28,11 @@ DEFAULT_PROJECTS = {
 }
 
 
+def proxy_url(protocol: str, ip: str, port: int) -> str:
+    """IPv6 literals need brackets, or the port cannot be told apart."""
+    return f"{protocol}://[{ip}]:{port}" if ":" in ip else f"{protocol}://{ip}:{port}"
+
+
 def _atomic_write(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -121,7 +126,7 @@ def export_projects(conn: sqlite3.Connection, output_dir: Path, *,
         }
         _atomic_write(folder / "proxies.json", json.dumps(document, indent=2, sort_keys=True) + "\n")
         _atomic_write(folder / "proxies.txt", "".join(
-            f"{protocol}://{p['ip']}:{p['port']}\n" for p in selected
+            proxy_url(protocol, p["ip"], p["port"]) + "\n" for p in selected
         ))
         result[name] = len(selected)
     return result
