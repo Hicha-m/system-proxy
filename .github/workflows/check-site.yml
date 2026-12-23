@@ -48,7 +48,11 @@ jobs:
           python3 - <<'PY'
           import os
           from system_proxy.client import get_proxies
-          for protocol in (None, "http", "socks5", "socks4"):
-              print(protocol, len(get_proxies(os.environ["SITE"], only_verified=True, protocol=protocol, limit=1000)))
-          print("with fallback", len(get_proxies(os.environ["SITE"], limit=1000)))
+          from system_proxy.d1_storage import D1Client
+          c = D1Client.from_env()
+          for q in ("SELECT target_id,outcome,substr(checked_at,1,16) m,COUNT(*) n FROM target_observations GROUP BY 1,2,3 ORDER BY 3",
+                    "SELECT COUNT(*) n,COUNT(DISTINCT ip||':'||port||protocol) d,COUNT(DISTINCT ip) ips FROM target_observations",
+                    "SELECT COUNT(*) n,MAX(last_checked_at) m FROM ranking_snapshots WHERE last_outcome='success'"):
+              for r in c.query(q)[0]["results"]: print("DIAG", r)
+          print("DIAG", len(get_proxies(os.environ["SITE"], only_verified=True, limit=1000)))
           PY
