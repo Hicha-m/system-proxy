@@ -26,6 +26,8 @@ def main(argv: list[str] | None = None) -> int:
     with History(args.db) as store:
         if not args.report_only:
             # Bound untrusted JSON read; no arbitrary code, URLs, or credentials.
+            if not args.input.is_file():
+                p.error(f"Input not found: {args.input}; run system-proxy first")
             if args.input.stat().st_size > 20_000_000:
                 p.error("Input too large")
             data = json.loads(args.input.read_text(encoding="utf-8"))

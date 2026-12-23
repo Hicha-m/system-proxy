@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from .persistence import data_directory
@@ -21,7 +22,7 @@ def load_report(db: Path, *, target_url: str = TARGET, limit: int = 20) -> dict:
         return {"target_url": target_url, "status": "no_database",
                 "ranked": {p: [] for p in PROTOCOLS}, "checked": 0}
     uri = db.resolve().as_uri() + "?mode=ro"
-    with sqlite3.connect(uri, uri=True) as conn:
+    with closing(sqlite3.connect(uri, uri=True)) as conn:
         exists = conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='url_checks'"
         ).fetchone()

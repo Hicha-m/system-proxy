@@ -16,7 +16,7 @@ from pathlib import Path
 from .persistence import data_directory
 
 from .campaign import (
-    DOMAIN, TARGET, _execute_batch, collect_inventory,
+    TARGET, _execute_batch, collect_inventory, reference_checker,
 )
 from .destination import DestinationHealth
 from .history import History
@@ -24,6 +24,10 @@ from .verification import verify_candidates
 from .project_export import export_projects
 
 PROTOCOLS = ("http", "socks4", "socks5")
+# GitHub often starts scheduled runs many hours late: a run delayed past
+# midnight must not make the next day's own run a no-op.
+MIN_RERUN_INTERVAL = timedelta(hours=8)
+MAX_REFERENCE_OUTAGES = 3
 
 
 def _interleave_protocols(candidates: list[tuple[str, int, str]]) -> list[tuple[str, int, str]]:
@@ -77,12 +81,17 @@ def plan_checks(conn, *, previous_keys: set[tuple[str, int, str]],
         if age < timedelta(0):
             continue
         if outcome == "success" and age >= timedelta(hours=4):
-            due_success.append(key)
+            due_success.append((stamp, key))
         elif outcome == "proxy_error" and age >= timedelta(hours=72):
-            due_failed.append(key)
+            due_failed.append((stamp, key))
         elif outcome == "unknown" and age >= timedelta(hours=24):
-            due_unknown.append(key)
+            due_unknown.append((stamp, key))
 
+    # Longest-waiting first, otherwise a full budget always favours low IPs.
+    due_success, due_failed, due_unknown = (
+        [key for _, key in sorted(items)]
+        for items in (due_success, due_failed, due_unknown)
+    )
     # Preserve a minimum recheck budget even when sources provide many new IPs.
     reserve = min(len(due_success), max(1, max_checks // 5))
     selected = (
@@ -144,9 +153,10 @@ def run_daily(*, db: Path, max_checks: int = 10000,
                 );
             """)
             finished = conn.execute(
-                "SELECT 1 FROM daily_runs WHERE day=?", (today,)
+                "SELECT ended_at FROM daily_runs WHERE day=?", (today,)
             ).fetchone()
-            if finished and not force:
+            if finished and not force and (
+                    now - datetime.fromisoformat(finished[0]) < MIN_RERUN_INTERVAL):
                 return {"status": "already_completed_today", "date": today,
                         "db": str(db)}
 
@@ -167,12 +177,20 @@ def run_daily(*, db: Path, max_checks: int = 10000,
             }, sort_keys=True), flush=True)
             totals = Counter()
             attempts = 0
+            outages = 0
+            reference_check = reference_checker(verifier)
             for offset in range(0, len(selected), batch_size):
                 if time.monotonic() - started >= runtime_seconds:
                     break
                 batch = selected[offset: offset + batch_size]
-                _execute_batch(history, health, batch, timeout, workers, totals, verifier)
+                reference_ok = _execute_batch(history, health, batch, timeout, workers,
+                                              totals, verifier, reference_check)
                 attempts += len(batch)
+                outages = 0 if reference_ok else outages + 1
+                if outages >= MAX_REFERENCE_OUTAGES:
+                    # Not recorded as a completed day: the run can be retried.
+                    return {"status": "reference_unavailable", "date": today,
+                            "attempted": attempts, "db": str(db)}
             exports = export_projects(conn, db.parent / "exports",
                                       profiles=profiles, now=datetime.now(timezone.utc))
             with conn:

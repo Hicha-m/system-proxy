@@ -114,7 +114,7 @@ class TargetStore:
                  source,http_status,latency_ms,verified_https)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?)
             """, (profile.project_id, profile.target_id,
-                  ip, port, item.protocol, item.outcome, instant.isoformat(),
+                  ip, port, item.protocol, item.outcome, instant.astimezone(timezone.utc).isoformat(),
                   item.source, item.http_status, item.latency_ms,
                   int(item.verified_https)))
 

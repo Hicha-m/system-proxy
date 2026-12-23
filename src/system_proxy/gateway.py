@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from .deadline import DeadlineSocket
 from .destination import domain_key
 from .history import History
 from .gateway_history import GatewayAttempts
@@ -31,6 +32,7 @@ MAX_CLIENTS = 16
 MAX_TUNNEL_SECONDS = 120
 MAX_BYTES_PER_DIRECTION = 16 * 1024 * 1024
 _CONNECT_TIMEOUT = 7.0
+_CLIENT_HEADER_SECONDS = 10.0
 
 
 class UpstreamDenied(ConnectionError):
@@ -74,14 +76,16 @@ def upstream_tunnel(ip: str, port: int, protocol: str, host: str,
         raise ValueError("Unsupported upstream")
     conn = dial((ip, port), timeout=timeout)
     try:
-        conn.settimeout(timeout)
+        # The whole handshake shares one deadline, not one timeout per byte.
+        peer = DeadlineSocket(conn, per_operation=timeout,
+                              deadline=time.monotonic() + timeout)
         target = host.encode("ascii")
         if protocol == "http":
-            conn.sendall(b"CONNECT " + target + b":443 HTTP/1.1\r\nHost: " +
+            peer.sendall(b"CONNECT " + target + b":443 HTTP/1.1\r\nHost: " +
                          target + b":443\r\nConnection: keep-alive\r\n\r\n")
             headers = bytearray()
             while b"\r\n\r\n" not in headers:
-                piece = conn.recv(1)
+                piece = peer.recv(1)
                 if not piece or len(headers) >= 4096:
                     raise ConnectionError("Invalid HTTP proxy response")
                 headers += piece
@@ -92,26 +96,26 @@ def upstream_tunnel(ip: str, port: int, protocol: str, host: str,
             if fields[1] != b"200":
                 raise UpstreamDenied("HTTP CONNECT refused by upstream")
         elif protocol == "socks5":
-            conn.sendall(b"\x05\x01\x00")
-            if recv_exact(conn, 2) != b"\x05\x00":
+            peer.sendall(b"\x05\x01\x00")
+            if recv_exact(peer, 2) != b"\x05\x00":
                 raise ConnectionError("SOCKS5 authentication rejected")
-            conn.sendall(b"\x05\x01\x00\x03" + bytes((len(target),)) +
+            peer.sendall(b"\x05\x01\x00\x03" + bytes((len(target),)) +
                          target + struct.pack("!H", 443))
-            result = recv_exact(conn, 4)
+            result = recv_exact(peer, 4)
             if result[:3] != b"\x05\x00\x00":
                 raise UpstreamDenied("SOCKS5 CONNECT refused by upstream")
             if result[3] == 1:
-                recv_exact(conn, 6)
+                recv_exact(peer, 6)
             elif result[3] == 4:
-                recv_exact(conn, 18)
+                recv_exact(peer, 18)
             elif result[3] == 3:
-                recv_exact(conn, recv_exact(conn, 1)[0] + 2)
+                recv_exact(peer, recv_exact(peer, 1)[0] + 2)
             else:
                 raise ConnectionError("SOCKS5 invalid reply")
         else:
-            conn.sendall(b"\x04\x01\x01\xbb\x00\x00\x00\x01\x00" +
+            peer.sendall(b"\x04\x01\x01\xbb\x00\x00\x00\x01\x00" +
                          target + b"\x00")
-            result = recv_exact(conn, 8)
+            result = recv_exact(peer, 8)
             if result[:2] != b"\x00\x5a":
                 raise UpstreamDenied("SOCKS4a CONNECT refused by upstream")
         return conn
@@ -151,10 +155,14 @@ def relay(left: socket.socket, right: socket.socket,
 class GatewayHandler(socketserver.BaseRequestHandler):
     def handle(self):
         server: Gateway = self.server
-        self.request.settimeout(10)
+        client = DeadlineSocket(self.request, per_operation=_CLIENT_HEADER_SECONDS,
+                                deadline=time.monotonic() + _CLIENT_HEADER_SECONDS)
         packet = bytearray()
         while b"\r\n\r\n" not in packet:
-            piece = self.request.recv(min(1024, MAX_HEADER + 1 - len(packet)))
+            try:
+                piece = client.recv(min(1024, MAX_HEADER + 1 - len(packet)))
+            except OSError:
+                return  # Slow or vanished client: free the slot, no traceback.
             if not piece or len(packet) >= MAX_HEADER:
                 self._reply(400)
                 return
@@ -380,6 +388,8 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     # Optional local token is not printed or persisted.
     token = os.environ.get("SYSTEM_PROXY_GATEWAY_TOKEN") or None
+    if not args.db.is_file():
+        p.error(f"No history database at {args.db}; run system-proxy-check first")
     try:
         with Gateway(port=args.port, db_path=args.db,
                      allowed_domains=set(args.allow_domain), protocol=args.protocol,

@@ -132,18 +132,23 @@ class DestinationHealth:
               (ip,port,protocol,domain,outcome,http_status,latency_ms,observed_at)
               VALUES (?,?,?,?,?,?,?,?)
             """, (ip, port, item.protocol, domain, item.outcome,
-                  item.http_status, item.latency_ms, stamp.isoformat()))
+                  item.http_status, item.latency_ms, stamp.astimezone(timezone.utc).isoformat()))
 
     def report(self, domain: str, *, protocol: str = "http",
-               freshness_seconds: int = 3600, limit: int = 100) -> dict:
+               freshness_seconds: int = 3600, limit: int = 100,
+               endpoints=None) -> dict:
+        """Rank all known endpoints, or only the supplied (ip, port, protocol) keys."""
         hostname = domain_key(domain)
         if protocol not in PROTOCOLS or not (1 <= freshness_seconds <= 2_592_000 and 1 <= limit <= 1000):
             raise ValueError("Invalid report parameters")
         now = datetime.now(timezone.utc)
-        candidates = self.db.execute("""
-          SELECT ip,port,protocol FROM endpoints WHERE protocol=?
-          ORDER BY ip,port
-        """, (protocol,)).fetchall()
+        if endpoints is not None:
+            candidates = sorted(key for key in endpoints if key[2] == protocol)
+        else:
+            candidates = self.db.execute("""
+              SELECT ip,port,protocol FROM endpoints WHERE protocol=?
+              ORDER BY ip,port
+            """, (protocol,)).fetchall()
         output = []
         for ip, port, proto in candidates:
             history = self.db.execute("""

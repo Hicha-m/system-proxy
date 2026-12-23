@@ -30,9 +30,9 @@ def ranked_candidates(h: History, *, protocol: str = "http",
 
     valid = {
         (p["ip"], p["port"], p["protocol"]): p
-        for p in h.summary(stale_after_seconds=freshness_seconds)["endpoints"]
-        if p["protocol"] == protocol
-        and p["usable_by_recent_check"]
+        for p in h.summary(stale_after_seconds=freshness_seconds,
+                           recently_passed_protocol=protocol)["endpoints"]
+        if p["usable_by_recent_check"]
         and p["reliability_score"] is not None
         and p["reliability_score"] >= min_score
     }
@@ -41,6 +41,7 @@ def ranked_candidates(h: History, *, protocol: str = "http",
         report = DestinationHealth(h).report(
             domain, protocol=protocol,
             freshness_seconds=freshness_seconds, limit=1000,
+            endpoints=valid,
         )
         matches = [
             {**valid[key], "destination_score":p["destination_score"],

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .history import History
 from .multi_target import OUTCOMES, TargetObservation, TargetStore
-from .project_export import _atomic_write
+from .project_export import _atomic_write, proxy_url
 from .target_profiles import load_profiles
 
 TEST_NET = (("192.0.2.10", 8080), ("198.51.100.20", 3128),
@@ -155,7 +155,7 @@ def main(argv=None) -> int:
                             "policy": report["policy"], "proxies": selected}
                 _atomic_write(output / f"{args.protocol}.json", json.dumps(document, indent=2, sort_keys=True) + "\n")
                 _atomic_write(output / f"{args.protocol}.txt", "".join(
-                    f"{args.protocol}://{r['ip']}:{r['port']}\n" for r in selected
+                    proxy_url(args.protocol, r["ip"], r["port"]) + "\n" for r in selected
                 ))
                 out = {"status": "exported", "project_id": profile.project_id,
                        "target_id": profile.target_id, "count": len(selected),

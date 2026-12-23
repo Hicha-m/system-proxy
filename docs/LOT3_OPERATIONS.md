@@ -55,9 +55,9 @@ Le propriétaire peut activer volontairement une rétention après campagne :
 ```bash
 PROXY_RETENTION_AUTO_APPLY=1 bash ci/daily.sh
 ```
-Avec cette option, au maximum **1000 anciennes observations dupliquées**
-sont supprimées, seulement après snapshot SQLite vérifié, sur une fenêtre
-de 90 jours. Les derniers événements par endpoint/destination sont
+Avec cette option, au maximum **50 000 anciennes observations dupliquées**
+(`PROXY_RETENTION_MAX_DELETE`) sont supprimées, seulement après snapshot SQLite vérifié, sur une fenêtre
+de 90 jours (`PROXY_RETENTION_DAYS`). Les derniers événements par endpoint/destination sont
 conservés. Ne pas activer avant d'avoir vérifié les sauvegardes et les
 contraintes métier ; un seul run `daily` peut déjà effectuer une collecte
 et des requêtes réseau.

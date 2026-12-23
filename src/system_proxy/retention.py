@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -48,7 +49,7 @@ def prune_history(db: Path, *, days: int = 90, max_delete: int = 5000,
                   apply: bool = False, now: datetime | None = None) -> dict:
     if type(days) is not int or not 7 <= days <= 3650:
         raise ValueError("Retention days outside safe bounds")
-    if type(max_delete) is not int or not 1 <= max_delete <= 10000:
+    if type(max_delete) is not int or not 1 <= max_delete <= 200_000:
         raise ValueError("Deletion limit outside safe bounds")
     now = now or datetime.now(timezone.utc)
     if now.tzinfo is None or now.utcoffset() is None:
@@ -62,7 +63,7 @@ def prune_history(db: Path, *, days: int = 90, max_delete: int = 5000,
         result = snapshot(db.parent)
         if result != "saved":
             raise RuntimeError("Cannot apply retention without a verified snapshot")
-    with sqlite3.connect(db, timeout=30) as conn:
+    with closing(sqlite3.connect(db, timeout=30)) as conn:
         conn.execute("PRAGMA busy_timeout=30000")
         if conn.execute("PRAGMA quick_check").fetchone()[0] != "ok":
             raise ValueError("SQLite integrity check failed")

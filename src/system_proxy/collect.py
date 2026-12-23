@@ -8,6 +8,7 @@ No upstream project source code is copied into this module.
 
 from __future__ import annotations
 
+import http.client
 import ipaddress
 import json
 import re
@@ -87,6 +88,9 @@ def http_fetch(url: str, timeout: float = 12, max_bytes: int = 8_000_000) -> byt
     try:
         with opener.open(request, timeout=timeout) as response:
             data = response.read(max_bytes + 1)
+    except HTTPError:
+        # The provider answered (403, 429, 5xx...): never hit it a second time.
+        raise
     except OSError:
         # The sandbox's approved TCP egress broker may not support urllib's
         # default hostname dial path. Retry only exact canonical provider URLs
@@ -138,7 +142,7 @@ def normalize_endpoint(value: str) -> tuple[str, int, str | None]:
     if not host or not isinstance(port, int) or not 1 <= port <= 65535:
         raise ValueError("Invalid port or host")
     ip = ipaddress.ip_address(host)
-    if not ip.is_global:
+    if not ip.is_global or ip.is_multicast:
         raise ValueError("Non-public endpoint")
     return ip.compressed.lower(), port, explicit_protocol
 
@@ -274,7 +278,7 @@ class Collector:
                     rows = _rows(body)
                     if len(rows) > self.max_rows:
                         raise ValueError("Source exceeds row limit")
-                except (ValueError, UnicodeError, OSError, HTTPError) as exc:
+                except (ValueError, UnicodeError, OSError, http.client.HTTPException) as exc:
                     # Do not abort other providers on one provider's failure.
                     stats["errors"].append(f"{type(exc).__name__}: {str(exc)[:160]}")
                     break

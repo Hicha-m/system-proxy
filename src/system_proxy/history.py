@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import math
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .collect import normalize_endpoint
@@ -36,6 +36,8 @@ class History:
         );
         CREATE INDEX IF NOT EXISTS idx_checks_endpoint
             ON checks(ip, port, protocol, id DESC);
+        CREATE INDEX IF NOT EXISTS idx_checks_passed
+            ON checks(protocol, checked_at) WHERE status = 'passed';
         """)
         self.conn.commit()
 
@@ -93,16 +95,31 @@ class History:
           ) ASC NULLS FIRST, ip, port LIMIT ?
         """, (protocol, limit))]
 
-    def summary(self, *, stale_after_seconds: int = 3600) -> dict:
+    def summary(self, *, stale_after_seconds: int = 3600,
+                recently_passed_protocol: str | None = None) -> dict:
+        """Report every endpoint, or only those of one protocol with a recent pass.
+
+        The restricted form serves live selection: it must not read the whole
+        inventory for each gateway connection.
+        """
         if stale_after_seconds <= 0:
             raise ValueError("Invalid freshness window")
         now = datetime.now(timezone.utc)
         output: list[dict] = []
         # Keep the checks with status=unavailable out of the reliability
         # denominator: they do not establish a proxy failure.
-        for ip, port, proto in self.conn.execute(
-            "SELECT ip, port, protocol FROM endpoints ORDER BY protocol, ip, port"
-        ).fetchall():
+        if recently_passed_protocol is None:
+            keys = self.conn.execute(
+                "SELECT ip, port, protocol FROM endpoints ORDER BY protocol, ip, port"
+            ).fetchall()
+        else:
+            cutoff = (now - timedelta(seconds=stale_after_seconds)).isoformat()
+            keys = self.conn.execute("""
+                SELECT DISTINCT ip, port, protocol FROM checks
+                WHERE status = 'passed' AND protocol = ? AND checked_at >= ?
+                ORDER BY ip, port
+            """, (recently_passed_protocol, cutoff)).fetchall()
+        for ip, port, proto in keys:
             rows = self.conn.execute("""
             SELECT status, latency_ms, checked_at, reason
             FROM checks WHERE ip=? AND port=? AND protocol=? ORDER BY checked_at DESC,id DESC
