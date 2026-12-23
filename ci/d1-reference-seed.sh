@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 from system_proxy.d1_storage import plan_reference_sync
+from system_proxy.reference import TARGET
 
 db = Path(os.environ["SYSTEM_PROXY_DATA_DIR"]) / "campaign.sqlite3"
 plan = plan_reference_sync(db, max_endpoints=5000, max_events=2000,
@@ -24,7 +25,7 @@ best = sorted(
 keys = {(r[3],r[4],r[5]) for r in best[:8]}
 sample = {
     "scope": "reference-only",
-    "source_url": "https://example.com/",
+    "source_url": TARGET,
     "endpoints": [r for r in plan["endpoints"] if (r[0],r[1],r[2]) in keys],
     "sources": [r for r in plan["sources"] if (r[0],r[1],r[2]) in keys][:16],
     "events": [r for r in plan["events"] if (r[1],r[2],r[3]) in keys][:32],

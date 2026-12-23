@@ -18,8 +18,8 @@ Le rapport JSON contient :
 - alertes de campagne de `observability` (retard, échecs fréquents) ;
 - historique D1 local : `synced`, `skipped`, `failed`, `disabled`,
   `not_recorded` ou `unavailable` ;
-- prévisualisation **sans suppression** d'au maximum 1000 anciens
-  enregistrements éligibles à une rétention sur 90 jours.
+- prévisualisation **sans suppression** d'au maximum 50 000 anciens
+  enregistrements éligibles au nettoyage à 30 jours.
 
 Aucune IP de proxy, URL de cible privée, identifiant de compte Cloudflare,
 clé API ou message d'erreur brut n'apparaît dans le rapport.
@@ -47,20 +47,9 @@ vérifiés côté Cloudflare.
 
 ## 3. Maintenance SQLite
 
-La routine `ci/daily.sh` appelle désormais le rapport opérationnel
-après l'éventuelle synchronisation D1. Par défaut, elle ne lance que
-la prévisualisation de rétention, sans suppression.
-
-Le propriétaire peut activer volontairement une rétention après campagne :
-```bash
-PROXY_RETENTION_AUTO_APPLY=1 bash ci/daily.sh
-```
-Avec cette option, au maximum **50 000 anciennes observations dupliquées**
-(`PROXY_RETENTION_MAX_DELETE`) sont supprimées, seulement après snapshot SQLite vérifié, sur une fenêtre
-de 90 jours (`PROXY_RETENTION_DAYS`). Les derniers événements par endpoint/destination sont
-conservés. Ne pas activer avant d'avoir vérifié les sauvegardes et les
-contraintes métier ; un seul run `daily` peut déjà effectuer une collecte
-et des requêtes réseau.
+La routine `ci/daily.sh` applique la politique de nettoyage (30 jours, derniere
+observation toujours conservee), puis affiche le rapport operationnel. Voir
+[P1, section 4](P1_RELIABILITY.md).
 
 ## 4. Sauvegardes et reprise
 

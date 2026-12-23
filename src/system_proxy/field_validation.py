@@ -120,7 +120,7 @@ def run(conn: sqlite3.Connection, *, check=check_one,
         }
     return {
         "status": "ok",
-        "scope": "fixed_https_example_com_public_candidates_only",
+        "scope": "fixed_https_reference_public_candidates_only",
         "persistence": "read_only_no_history_changes",
         "network_profile": "owner_approved_public_tcp_ports_only",
         "baseline_direct": safe_direct,

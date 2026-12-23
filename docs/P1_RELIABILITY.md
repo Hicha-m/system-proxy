@@ -1,7 +1,7 @@
 # P1 — Fiabilite, destinations, erreurs et retention
 
 Les donnees proviennent soit de la verification active de la cible fixe
-`https://example.com/`, soit d'observations **passives** fournies par
+`https://www.gstatic.com/generate_204`, soit d'observations **passives** fournies par
 une application pour une destination autorisee. Aucun nouveau sondage
 automatique d'autres domaines n'est active.
 
@@ -43,38 +43,31 @@ La verification produit des motifs standards (par exemple `timeout`,
 sont `unavailable`, et non des preuves de panne du proxy.
 Aucun texte d'exception brut, URL privee ou secret n'est retourne.
 
-## 4. Retention des observations
+## 4. Politique de nettoyage
 
-Previsualiser sans modification :
+Appliquee automatiquement a la fin de chaque campagne (`ci/daily.sh`),
+apres la synchronisation D1 :
+
+| Donnee | Regle |
+|---|---|
+| Observations brutes (`checks`, `url_checks`, `destination_observations`, `gateway_attempts`, `target_observations`) | supprimees apres **30 jours** |
+| Derniere observation de chaque proxy (et par destination) | **toujours conservee** |
+| `endpoints`, `provenance`, `daily_runs` | jamais supprimees |
+| Base Cloudflare D1 | non concernee |
+
+- Au plus 50 000 lignes par campagne ; une campagne en ajoute jusqu'a 30 000.
+- Une sauvegarde SQLite verifiee est creee avant tout effacement, et une
+  erreur annule la transaction.
+- Le fichier est compacte (`VACUUM`) quand plus de 20 % de ses pages sont vides.
+- Les scores utilisent 7 jours d'historique : 30 jours ne les changent pas.
+
+Reglages : `PROXY_RETENTION_DAYS` (7 a 3650), `PROXY_RETENTION_MAX_DELETE`,
+et `PROXY_RETENTION_AUTO_APPLY=0` pour revenir a une simple previsualisation.
 
 ~~~bash
-system-proxy-retention --days 90
+system-proxy-retention            # previsualiser, sans rien modifier
+system-proxy-retention --apply    # appliquer a la main
 ~~~
-
-Appliquer explicitement, avec au maximum 5 000 suppressions par execution :
-
-~~~bash
-system-proxy-retention --days 90 --max-delete 5000 --apply
-~~~
-
-Les journaux bruts anciens peuvent etre elimines dans `checks`,
-`url_checks`, `destination_observations`, `gateway_attempts` et
-`target_observations` (isolation par projet et cible).
-La **derniere observation chronologique** reste preservee par
-proxy/protocole et destination afin de conserver les echecs,
-les exclusions et les indices necessaires aux nouvelles campagnes.
-
-Une sauvegarde SQLite coherente et verifiee est creee avant
-le premier effacement. Une erreur laisse la transaction annulee.
-Les tables `endpoints`, `provenance`, `daily_runs` et les
-statistiques agregees ne sont pas effacees. Ne pas supprimer
-physiquement les candidats inactifs sans une politique de
-redecouverte explicite.
-
-Cette purge est **volontairement manuelle et opt-in**. Son activation
-periodique reste une decision ulterieure apres observation des effets
-sur la taille du stockage. Aucun transfert Cloudflare D1 n'est lance
-par la commande de retention.
 
 ## Tests
 

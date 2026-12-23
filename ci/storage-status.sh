@@ -9,4 +9,4 @@ source "$ROOT/ci/storage.sh"
 storage_prepare
 python3 -m system_proxy.persistence status --data-dir "$SYSTEM_PROXY_DATA_DIR"
 # P1 preview only: no deletion, no Cloudflare credentials, no network.
-python3 -m system_proxy.retention --db "$SYSTEM_PROXY_DATA_DIR/campaign.sqlite3" --days 90 --max-delete 5000
+python3 -m system_proxy.retention --db "$SYSTEM_PROXY_DATA_DIR/campaign.sqlite3" --days 30 --max-delete 50000

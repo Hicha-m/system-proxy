@@ -1,6 +1,6 @@
 """Opt-in, resumable proxy verification against a fixed approved HTTPS target.
 
-Only example.com is enabled by default. Additional target hosts require a
+Only the reference host is enabled by default. Additional target hosts require a
 separate explicit authorization and target-specific response verification.
 A candidate is not a working proxy until a complete HTTPS check passes.
 """
@@ -19,6 +19,7 @@ from .persistence import data_directory
 from .collect import Collector, http_fetch, normalize_endpoint
 from .destination import DestinationHealth, Observation, wilson_lower
 from .history import History
+from .reference import HOST as DOMAIN, IN_TARGETS, REFERENCE_TARGETS, TARGET
 from .verification import direct_baseline, verify_candidates
 
 PUBLIC_FEEDS = (
@@ -30,8 +31,6 @@ PUBLIC_FEEDS = (
     ("monosans-socks5", "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/socks5.txt", "socks5"),
     ("proxifly", "https://cdn.jsdelivr.net/gh/proxifly/free-proxy-list@main/proxies/all/data.txt", None),
 )
-TARGET = "https://example.com/"
-DOMAIN = "example.com"
 
 
 def collect_inventory(h: History, *, max_candidates: int = 25000,
@@ -149,8 +148,8 @@ def run(*, db: Path, max_checks: int = 10000, timeout: float = 2.0,
                 if not refresh:
                     recent = history.conn.execute(
                         "SELECT 1 FROM url_checks "
-                        "WHERE ip=? AND port=? AND protocol=? AND target_url=? LIMIT 1",
-                        (ip,port,proto,TARGET)
+                        "WHERE ip=? AND port=? AND protocol=? AND " + IN_TARGETS + " LIMIT 1",
+                        (ip,port,proto,*REFERENCE_TARGETS)
                     ).fetchone()
                     if recent:
                         checked["skipped_previously_checked"] += 1
@@ -177,16 +176,16 @@ def run(*, db: Path, max_checks: int = 10000, timeout: float = 2.0,
                 {"ip": ip, "port": port, "successes": good, "failures": bad,
                  "last_latency_ms": latency,
                  "score": wilson_lower(good, bad)}
-                for ip,port,good,bad,latency in history.conn.execute("""
+                for ip,port,good,bad,latency in history.conn.execute(f"""
                   SELECT ip,port,
                     SUM(CASE WHEN outcome='success' THEN 1 ELSE 0 END) AS good,
                     SUM(CASE WHEN outcome='proxy_error' THEN 1 ELSE 0 END) AS bad,
                     MIN(CASE WHEN outcome='success' THEN latency_ms ELSE NULL END)
                   FROM url_checks
-                  WHERE target_url=? AND protocol=?
+                  WHERE {IN_TARGETS} AND protocol=?
                   GROUP BY ip,port
                   HAVING good > 0
-                """,(TARGET,proto))
+                """,(*REFERENCE_TARGETS,proto))
             ]
             candidates.sort(key=lambda item: (
                 -(item["score"] or 0), -item["successes"],
@@ -218,7 +217,7 @@ def _execute_batch(history, health, entries, timeout, workers, totals, verifier,
     """Store one batch. Return False if the reference site itself was down."""
     checks = verifier(entries, timeout=timeout, workers=workers,
                       max_candidates=len(entries), baseline=False)
-    # Run only for example.com; all existing probes verify TLS and known content.
+    # Fixed reference host only; all existing probes verify TLS and the expected reply.
     reference_ok = True
     if (reference_check is not None and checks
             and not any(c.status == "passed" for c in checks)):

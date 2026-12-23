@@ -16,7 +16,7 @@ des observations de reference uniquement.
    réussi lorsqu'il a été ignoré. Avec les trois variables présentes, l'import
    `--apply` est exécuté.
 5. Le synchroniseur filtre strictement les observations de
-   `https://example.com/` ; il n'envoie pas les URLs ni les resultats des
+   `https://www.gstatic.com/generate_204` ; il n'envoie pas les URLs ni les resultats des
    projets prives vers cette base D1 de reference.
 
 Le Codepace reste necessaire pour executer les campagnes. **D1 continue

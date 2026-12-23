@@ -23,12 +23,14 @@ from system_proxy.destination import DestinationHealth, Observation
 from system_proxy.gateway import upstream_tunnel
 from system_proxy.history import History
 from system_proxy.observability import load_observability
-from system_proxy.project_export import proxy_url
+from system_proxy.project_export import export_projects, proxy_url
+from system_proxy.reference import TARGET as REFERENCE
+from system_proxy.retention import prune_history
 from system_proxy.select import ranked_candidates
 from system_proxy.verification import Check, check_one
 
 ROOT = Path(__file__).resolve().parents[1]
-TARGET = "https://example.com/"
+TARGET = "https://example.com/"  # Previous reference site.
 URL_CHECKS = """CREATE TABLE url_checks (ip TEXT, port INTEGER, protocol TEXT,
     target_url TEXT, outcome TEXT, latency_ms REAL, checked_at TEXT)"""
 
@@ -252,6 +254,46 @@ class HistoryTests(TempDatabase):
                                 "verified_https_content", utc().isoformat())])
         self.assertEqual(load_observability(self.db)["check_reasons"],
                          {"verified_https_content": 1})
+
+
+class ReferenceSiteTests(TempDatabase):
+    def add(self, h, target, outcome, stamp, ip="8.8.8.8"):
+        h.conn.execute("INSERT OR IGNORE INTO endpoints VALUES (?,80,'http')", (ip,))
+        h.conn.execute("INSERT INTO url_checks VALUES (?,80,'http',?,?,?,?)",
+                       (ip, target, outcome, 10, stamp.isoformat()))
+
+    def test_history_from_previous_site_still_counts(self):
+        self.assertNotIn("example.com", REFERENCE)
+        with History(self.db) as h:
+            h.conn.execute(URL_CHECKS)
+            self.add(h, TARGET, "success", utc(days=1))
+            _, plan = daily.plan_checks(h.conn, previous_keys={("8.8.8.8", 80, "http")},
+                                        now=utc(), max_checks=5)
+            self.assertEqual((plan["due_success"], plan["previously_unchecked"]), (1, 0))
+            self.add(h, REFERENCE, "success", utc(minutes=2))
+            counts = export_projects(h.conn, self.root / "out")
+            self.assertEqual(counts["reference-http"], 1)
+            # The newest result wins, whichever site produced it.
+            self.add(h, REFERENCE, "proxy_error", utc(minutes=1))
+            counts = export_projects(h.conn, self.root / "out")
+            self.assertEqual(counts["reference-http"], 0)
+
+    def test_cleaning_policy_keeps_latest_and_shrinks_the_file(self):
+        with History(self.db) as h:
+            h.conn.execute(URL_CHECKS)
+            for i in range(200):
+                ip = f"8.8.{i}.8"
+                for days in (60, 50, 40, 35):
+                    self.add(h, TARGET, "proxy_error", utc(days=days), ip)
+            self.add(h, REFERENCE, "success", utc(days=1), "8.8.0.8")
+            self.add(h, TARGET, "success", utc(days=29), "8.8.0.8")
+            h.conn.commit()
+        size = self.db.stat().st_size
+        result = prune_history(self.db, apply=True)
+        self.assertEqual((result["days"], result["deleted"]), (30, 199 * 3 + 4))
+        self.assertTrue(result["vacuumed"])
+        self.assertLess(self.db.stat().st_size, size)
+        self.assertEqual(prune_history(self.db, apply=True)["deleted"], 0)
 
 
 class BootstrapScriptTests(TempDatabase):

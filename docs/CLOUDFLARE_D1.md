@@ -19,7 +19,7 @@ Le schema versionne est dans database/migrations/0001_init.sql.
 | --- | --- |
 | proxy_endpoints | Identite IP/port/protocole et dates de decouverte |
 | proxy_sources | Provenance des candidats |
-| reference_observations | Controles du seul site de reference example.com |
+| reference_observations | Controles du seul site de reference www.gstatic.com |
 | target_observations | Modele generique par project_id et target_id opaques |
 | ranking_snapshots | Scores de Wilson et compteurs agreges |
 | collection_runs | Metadonnees des campagnes |
@@ -46,7 +46,7 @@ necessaires, conserve dans un secret du gestionnaire de service.
 ## Synchroniser une campagne SQLite vers D1
 
 La commande lit seulement les candidats IP publics et les controles
-enregistres pour https://example.com/ dans la table locale url_checks.
+enregistres pour https://www.gstatic.com/generate_204 dans la table locale url_checks.
 Elle n'importe jamais les donnees des vrais projets personnels.
 
 Previsualisation hors reseau (sans identifiants Cloudflare) :

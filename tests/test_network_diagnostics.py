@@ -41,7 +41,7 @@ def resolver(*args):
     return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", 443))]
 
 
-def diagnostic(reply=b"HTTP/1.1 200 OK\r\nContent-Length: 14\r\n\r\nExample Domain",
+def diagnostic(reply=b"HTTP/1.1 204 No Content\r\n\r\n",
                dial_error=None, tls_error=None, resolve=None):
     conn = FakeConnection()
     secure = FakeConnection(reply)
@@ -69,8 +69,8 @@ class StagesTests(unittest.TestCase):
         self.assertEqual(result["status"], "ok")
         self.assertEqual([v["stage"] for v in result["steps"]],
                          ["dns", "tcp", "tls", "http"])
-        self.assertEqual(secure.server_hostname, "example.com")
-        self.assertTrue(secure.sent[0].startswith(b"GET / HTTP/1.1"))
+        self.assertEqual(secure.server_hostname, "www.gstatic.com")
+        self.assertTrue(secure.sent[0].startswith(b"GET /generate_204 HTTP/1.1"))
 
     def test_dns_failure(self):
         def broken(*args):

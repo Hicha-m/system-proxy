@@ -13,7 +13,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from .campaign import TARGET
+from .reference import IN_TARGETS, REFERENCE_TARGETS, TARGET
 from .destination import wilson_lower
 
 DEFAULT_PROJECTS = {
@@ -67,7 +67,7 @@ def export_projects(conn: sqlite3.Connection, output_dir: Path, *,
         if (not isinstance(name, str) or
             not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,48}", name) or
             name in result or protocol not in {"http", "socks4", "socks5"} or
-            target != TARGET or
+            target not in REFERENCE_TARGETS or
             type(min_successes) is not int or not 2 <= min_successes <= 100 or
             type(min_score) not in {int, float} or not 0 <= min_score <= 100 or
             type(max_age_hours) is not int or not 1 <= max_age_hours <= 168 or
@@ -77,20 +77,20 @@ def export_projects(conn: sqlite3.Connection, output_dir: Path, *,
             raise ValueError("Invalid or unsupported project profile")
         candidates = []
         since = (now - timedelta(hours=score_window_hours)).isoformat()
-        for ip, port, successes, failures, last_status, last_checked, latency in conn.execute("""
+        for ip, port, successes, failures, last_status, last_checked, latency in conn.execute(f"""
             SELECT c.ip,c.port,
                    SUM(CASE WHEN c.outcome='success' THEN 1 ELSE 0 END) good,
                    SUM(CASE WHEN c.outcome='proxy_error' THEN 1 ELSE 0 END) bad,
                    (SELECT recent.outcome FROM url_checks recent
                     WHERE recent.ip=c.ip AND recent.port=c.port
-                      AND recent.protocol=c.protocol AND recent.target_url=c.target_url
+                      AND recent.protocol=c.protocol AND recent.{IN_TARGETS}
                     ORDER BY recent.checked_at DESC,recent.rowid DESC LIMIT 1) last_status,
                    MAX(c.checked_at) last_checked,
                    MIN(CASE WHEN c.outcome='success' THEN c.latency_ms END) latency
             FROM url_checks c
-            WHERE c.target_url=? AND c.protocol=? AND c.checked_at>=? AND c.checked_at<=?
+            WHERE c.{IN_TARGETS} AND c.protocol=? AND c.checked_at>=? AND c.checked_at<=?
             GROUP BY c.ip,c.port
-        """, (TARGET, protocol, since, now.isoformat())):
+        """, (*REFERENCE_TARGETS, *REFERENCE_TARGETS, protocol, since, now.isoformat())):
             if (last_status != "success" or successes < min_successes
                     or successes + failures < min_observations):
                 continue

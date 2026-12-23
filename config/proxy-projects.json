@@ -3,7 +3,7 @@
     {
       "name": "reference-http",
       "protocol": "http",
-      "target_url": "https://example.com/",
+      "target_url": "https://www.gstatic.com/generate_204",
       "min_successes": 2,
       "min_score": 30,
       "max_age_hours": 24,
@@ -14,7 +14,7 @@
     {
       "name": "reference-socks4",
       "protocol": "socks4",
-      "target_url": "https://example.com/",
+      "target_url": "https://www.gstatic.com/generate_204",
       "min_successes": 2,
       "min_score": 30,
       "max_age_hours": 24,
@@ -25,7 +25,7 @@
     {
       "name": "reference-socks5",
       "protocol": "socks5",
-      "target_url": "https://example.com/",
+      "target_url": "https://www.gstatic.com/generate_204",
       "min_successes": 2,
       "min_score": 30,
       "max_age_hours": 24,

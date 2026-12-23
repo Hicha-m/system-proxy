@@ -12,11 +12,11 @@ Le dépôt fournit trois points d'entrée indépendants :
 
 Le script `ci/network.sh` :
 
-1. vérifie l'accessibilité directe de `https://example.com/` ;
+1. vérifie l'accessibilité directe de `https://www.gstatic.com/generate_204` ;
 2. interroge **une seule fois** la source canonique GeoNode (une page de 50) ;
 3. importe les candidats dans une base SQLite temporaire sous `/tmp` ;
 4. teste au maximum **4 proxies HTTP, 2 SOCKS5 et 2 SOCKS4a**, avec deux workers simultanés et trois secondes par tentative ;
-5. n'utilise que `https://example.com/` comme site HTTPS de validation, avec contrôle du certificat ;
+5. n'utilise que `https://www.gstatic.com/generate_204` comme site HTTPS de validation, avec contrôle du certificat ;
 6. affiche un bilan JSON contenant les nombres de contrôles et les réussites ;
 7. efface sa base temporaire à la fin de l'exécution.
 
@@ -26,7 +26,7 @@ Une campagne **sans proxy fonctionnel** peut retourner le code de sortie `0` : c
 
 ## Activation côté serveur MCP
 
-**Ajouter le script au dépôt ne suffit pas.** Le gestionnaire du MCP doit explicitement enregistrer un profil `network` dans la liste des actions et le mapper au chemin fixe `ci/network.sh`. La configuration de la sandbox doit permettre la résolution DNS et les connexions HTTPS vers GeoNode et example.com, et les connexions aux IP publiques candidates, sans permettre d'accès aux réseaux privés.
+**Ajouter le script au dépôt ne suffit pas.** Le gestionnaire du MCP doit explicitement enregistrer un profil `network` dans la liste des actions et le mapper au chemin fixe `ci/network.sh`. La configuration de la sandbox doit permettre la résolution DNS et les connexions HTTPS vers GeoNode et www.gstatic.com, et les connexions aux IP publiques candidates, sans permettre d'accès aux réseaux privés.
 
 Le profil ne doit pas accepter une commande arbitraire passée par l'agent, ni utiliser les identifiants de l'utilisateur. Conserver des limites strictes (temps, RAM, CPU, connexions et journal d'audit). Le profil `network` doit rester séparé des profils `test` et `build`.
 

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .persistence import data_directory
 
-from .campaign import TARGET
+from .reference import IN_TARGETS, REFERENCE_TARGETS, TARGET
 from .destination import wilson_lower
 
 PROTOCOLS = ("http", "socks4", "socks5")
@@ -30,20 +30,20 @@ def load_report(db: Path, *, target_url: str = TARGET, limit: int = 20) -> dict:
             return {"target_url": target_url, "status": "no_campaign_data",
                     "ranked": {p: [] for p in PROTOCOLS}, "checked": 0}
         total = conn.execute(
-            "SELECT COUNT(*) FROM url_checks WHERE target_url=?", (target_url,)
+            f"SELECT COUNT(*) FROM url_checks WHERE {IN_TARGETS}", REFERENCE_TARGETS
         ).fetchone()[0]
         ranked = {}
         for proto in PROTOCOLS:
-            rows = conn.execute("""
+            rows = conn.execute(f"""
                 SELECT ip,port,
                     SUM(CASE WHEN outcome='success' THEN 1 ELSE 0 END) AS good,
                     SUM(CASE WHEN outcome='proxy_error' THEN 1 ELSE 0 END) AS bad,
                     MIN(CASE WHEN outcome='success' THEN latency_ms END) AS latency
                 FROM url_checks
-                WHERE target_url=? AND protocol=?
+                WHERE {IN_TARGETS} AND protocol=?
                 GROUP BY ip,port
                 HAVING good > 0
-            """, (target_url,proto))
+            """, (*REFERENCE_TARGETS,proto))
             candidates = [
                 {"ip":ip,"port":port,"successes":good,"failures":bad,
                  "score":wilson_lower(good,bad),"best_latency_ms":latency}
@@ -55,7 +55,7 @@ def load_report(db: Path, *, target_url: str = TARGET, limit: int = 20) -> dict:
             ranked[proto] = candidates[:limit]
         return {"target_url":target_url,"status":"ok","checked":total,
                 "ranked":ranked,
-                "score_definition":"Wilson 95% bound of successful HTTPS requests to exactly this URL"}
+                "score_definition":"Wilson 95% bound of successful HTTPS requests to the reference URL"}
 
 
 def main(argv=None):

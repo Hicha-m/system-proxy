@@ -34,14 +34,14 @@ class HandshakeTests(unittest.TestCase):
         s=FakeSocket([b"\x05\x00",b"\x05\x00\x00\x01",b"\x7f\x00\x00\x01\x01\xbb"])
         establish(s,"socks5")
         self.assertEqual(s.sent[0],b"\x05\x01\x00")
-        self.assertTrue(s.sent[1].startswith(b"\x05\x01\x00\x03\x0bexample.com"))
+        self.assertTrue(s.sent[1].startswith(b"\x05\x01\x00\x03\x0fwww.gstatic.com"))
         self.assertTrue(s.sent[1].endswith(b"\x01\xbb"))
 
     def test_socks4a_connect(self):
         s=FakeSocket([b"\x00\x5a\x00\x00\x00\x00\x00\x00"])
         establish(s,"socks4")
         self.assertTrue(s.sent[0].startswith(b"\x04\x01\x01\xbb\x00\x00\x00\x01\x00"))
-        self.assertTrue(s.sent[0].endswith(b"example.com\x00"))
+        self.assertTrue(s.sent[0].endswith(b"www.gstatic.com\x00"))
 
     def test_rejections_and_short_reads(self):
         for protocol,data in (("socks5",b"\x05\xff"),("socks4",b"\x00\x5b\x00\x00\x00\x00\x00\x00")):

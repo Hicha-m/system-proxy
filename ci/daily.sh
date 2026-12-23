@@ -29,13 +29,13 @@ else
   fi
 fi
 
-# Maintenance defaults to a read-only 90-day preview. Explicit opt-in
-# is required to remove old duplicate observations. A daily run adds up to
-# 30,000 rows, so the default cap must exceed that to stop the growth. The
-# retention module creates and checks a SQLite snapshot before changes.
-RETENTION_DAYS="${PROXY_RETENTION_DAYS:-90}"
+# Cleaning policy: drop raw observations older than 30 days, always keeping
+# the latest one per proxy. A verified SQLite snapshot is taken first.
+# A daily run adds up to 30,000 rows; the cap must exceed that.
+# PROXY_RETENTION_AUTO_APPLY=0 only previews the deletion.
+RETENTION_DAYS="${PROXY_RETENTION_DAYS:-30}"
 RETENTION_MAX_DELETE="${PROXY_RETENTION_MAX_DELETE:-50000}"
-if [[ "${PROXY_RETENTION_AUTO_APPLY:-0}" == "1" ]]; then
+if [[ "${PROXY_RETENTION_AUTO_APPLY:-1}" == "1" ]]; then
   python3 -m system_proxy.retention \
     --db "$DATA_DIR/campaign.sqlite3" --days "$RETENTION_DAYS" --max-delete "$RETENTION_MAX_DELETE" --apply
 else

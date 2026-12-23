@@ -2,9 +2,9 @@
 
 ## Vérification SOCKS4a / SOCKS5
 
-La vérification `system-proxy-check --protocol socks4|socks5` établit une connexion TCP vers **l'IP publique du proxy**, négocie le tunnel SOCKS, établit TLS jusqu'à `example.com:443` en vérifiant le certificat et le hostname, puis exige HTTP 200 et `Example Domain` dans la page. Le protocole SOCKS5 n'accepte que **NO-AUTH** ; SOCKS4 utilise **SOCKS4a** pour la résolution DNS côté proxy. Les échanges sont implémentés avec la bibliothèque standard Python, sans copier des sources des projets tiers.
+La vérification `system-proxy-check --protocol socks4|socks5` établit une connexion TCP vers **l'IP publique du proxy**, négocie le tunnel SOCKS, établit TLS jusqu'à `www.gstatic.com:443` en vérifiant le certificat et le hostname, puis exige une réponse HTTP 204. Le protocole SOCKS5 n'accepte que **NO-AUTH** ; SOCKS4 utilise **SOCKS4a** pour la résolution DNS côté proxy. Les échanges sont implémentés avec la bibliothèque standard Python, sans copier des sources des projets tiers.
 
-Avant le batch, la connectivité directe à `https://example.com/` est vérifiée. En cas d'échec direct, les candidats de ce batch sont marqués `unavailable` et non `failed` : l'inaccessibilité du site de référence ne prouve pas que les proxies sont morts.
+Avant le batch, la connectivité directe à `https://www.gstatic.com/generate_204` est vérifiée. En cas d'échec direct, les candidats de ce batch sont marqués `unavailable` et non `failed` : l'inaccessibilité du site de référence ne prouve pas que les proxies sont morts.
 
 ```bash
 python -m pip install -e .
@@ -33,7 +33,7 @@ Les applications peuvent enregistrer les résultats de leurs propres requêtes a
 
 ## Restrictions et suites
 
-- Une réussite sur `example.com` n'est jamais présentée comme une garantie pour un autre domaine.
+- Une réussite sur le site de référence n'est jamais présentée comme une garantie pour un autre domaine.
 - Vérification réseau seulement lors d'une commande `system-proxy-check` explicite et bornée (max 16 workers, 30 secondes par tentative, nombre maximal configurable).
 - La sélection n'utilise **pas** le DNS de l'utilisateur, n'ouvre pas de connexion et n'exporte pas de credentials.
 - Les observations de destination doivent provenir de requêtes légitimes. Ne pas chercher à contourner 403, captchas ou limitations 429.
