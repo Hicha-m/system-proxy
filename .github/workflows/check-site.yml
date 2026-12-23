@@ -1,0 +1,62 @@
+name: Check a site
+
+on:
+  workflow_dispatch:
+    inputs:
+      site:
+        description: 'Site to check, e.g. www.linkedin.com'
+        required: true
+        type: string
+      path:
+        description: 'Public page to request'
+        default: '/'
+        type: string
+      duration:
+        description: 'How long to keep checking it, once a day'
+        type: choice
+        default: once
+        options: [once, 1 week, 1 month, 2 months, stop]
+  schedule:
+    - cron: '41 8 * * *'  # After the daily collection (06:23 UTC, two hours at most)
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-site
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PYTHONPATH: src
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Check the requested site
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          SITE: ${{ inputs.site }}
+          PAGE: ${{ inputs.path }}
+          DURATION: ${{ inputs.duration }}
+        run: |
+          case "$DURATION" in
+            stop) args=(stop -- "$SITE") ;;
+            '1 week') args=(check --path="$PAGE" --days 7 -- "$SITE") ;;
+            '1 month') args=(check --path="$PAGE" --days 30 -- "$SITE") ;;
+            '2 months') args=(check --path="$PAGE" --days 60 -- "$SITE") ;;
+            *) args=(check --path="$PAGE" -- "$SITE") ;;
+          esac
+          python3 -m system_proxy.site_check "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Check every site still being followed
+        if: github.event_name == 'schedule'
+        shell: bash
+        run: python3 -m system_proxy.site_check run | tee -a "$GITHUB_STEP_SUMMARY"

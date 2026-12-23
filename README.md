@@ -111,6 +111,20 @@ benchmark hors réseau.
 
 Voir [guide P2 : tableau de bord et vérifications](docs/P2_OBSERVABILITY.md).
 
+## Utiliser les proxies depuis un autre projet
+
+~~~python
+from system_proxy.client import get_proxies
+
+for proxy in get_proxies("www.linkedin.com", limit=10):
+    print(proxy.url, proxy.verified)
+~~~
+
+La vérification d'un site se demande avec l'Action GitHub **Check a site**,
+une seule fois ou chaque jour pendant 1 semaine, 1 mois ou 2 mois.
+
+Voir [le guide d'intégration](docs/CLIENT.md).
+
 ## Principes retenus
 
 1. **Un produit, un moteur logique, plusieurs modules internes** : chaque responsabilité possède une interface claire ; éviter les implémentations doublonnées.

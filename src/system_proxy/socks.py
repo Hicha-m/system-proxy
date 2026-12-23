@@ -40,8 +40,8 @@ def recv_exact(conn: socket.socket, size: int) -> bytes:
     return bytes(result)
 
 
-def establish(conn: socket.socket, protocol: str) -> None:
-    target = HOST.encode("ascii")
+def establish(conn: socket.socket, protocol: str, host: str = HOST) -> None:
+    target = host.encode("ascii")
     if protocol == "socks5":
         conn.sendall(b"\x05\x01\x00")  # version 5, one auth method, NO-AUTH
         if recv_exact(conn, 2) != b"\x05\x00":
